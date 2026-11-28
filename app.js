@@ -2,6 +2,7 @@
   'use strict';
   const E = window.KomaEngine;
   const raster = window.NazoriRaster;
+  const { translate: t, onChange: onLanguageChange } = window.NazoriLocale;
   const $ = id => document.getElementById(id);
   const limit = 8;
   const roleLimit = 300;
@@ -9,6 +10,11 @@
   const styles = ['g', 'fine', 'brush', 'original'];
   const quick = ['#f6bfad', '#f8ce78', '#a4ba86', '#528d98', '#797aba', '#ad6798', '#423752', '#fffafa'];
   const exportLabels = { source: '元絵', ink: '線画', a: '配色 A', b: '配色 B' };
+  const labelFor = mode => t(exportLabels[mode]);
+  const panelLabel = panel => state.demo ? t(panel.name) : panel.name;
+  const roleLabel = role => /^原稿色 #[0-9a-f]{6}$/i.test(role.name)
+    ? t('原稿色', 'Source color') + ' ' + role.name.slice(-7) : role.name;
+  const messages = new Map();
   let state;
   let history = [];
   let future = [];
@@ -31,6 +37,15 @@
   const traceValues = Object.fromEntries([...traceMonitor.querySelectorAll('[data-trace-value]')]
     .map(element => [element.dataset.traceValue, element]));
   const traceCount = new Intl.NumberFormat('ja-JP');
+
+  function writeMessage(id, japanese, english) {
+    messages.set(id, [japanese, english]);
+    $(id).textContent = t(japanese, english);
+  }
+
+  function downloadMessage(id, name) {
+    writeMessage(id, name + ' のダウンロードを開始しました。', 'Download started: ' + name);
+  }
 
   function canvas(width, height) {
     const result = document.createElement('canvas');
@@ -152,21 +167,22 @@
     const panel = state.panels[index];
     const coloredView = panel.traced && (mode === 'a' || mode === 'b');
     const image = output(panel, mode, coloredView);
-    image.setAttribute('aria-label', panel.name + ' ' + title);
+    image.setAttribute('aria-label', panelLabel(panel) + ' ' + t(title));
     const fig = document.createElement('figure');
     fig.className = 'art';
     fig.dataset.variant = mode;
     const text = document.createElement('figcaption');
     const name = document.createElement('span');
     const extra = document.createElement('small');
-    name.textContent = title;
-    extra.textContent = caption;
+    name.textContent = t(title);
+    extra.textContent = t(caption);
     if (!panel.traced) extra.className = 'pending-trace';
     const save = document.createElement('button');
     save.type = 'button';
     save.className = 'art-save';
-    save.textContent = '保存…';
-    save.setAttribute('aria-label', exportLabels[mode] + 'を保存');
+    save.dataset.exportKey = index + ':' + mode;
+    save.textContent = t('保存…');
+    save.setAttribute('aria-label', t(exportLabels[mode] + 'を保存', 'Save ' + labelFor(mode)));
     save.onclick = () => openExport(panel, mode, save);
     text.append(name, extra, save);
     fig.append(text, image);
@@ -183,7 +199,7 @@
     } else if (view === 'ink') {
       const model = geometry(state.panels[index]);
       $('view').replaceChildren(figure(index, 'source', '元絵', state.panels[index].isColor ? 'カラー' : 'モノクロ'),
-        figure(index, 'ink', '線画', model.contours.length + ' 個の閉境界'));
+        figure(index, 'ink', '線画', t(model.contours.length + ' 個の閉境界', model.contours.length + ' closed contours')));
     } else if (view === 'result') {
       $('view').replaceChildren(figure(index, 'source', '元絵', state.panels[index].isColor ? 'カラー' : 'モノクロ'),
         figure(index, variant, 'トレス結果', exportLabels[variant]));
@@ -197,7 +213,7 @@
     const card = document.createElement('article');
     card.className = 'work-card';
     const name = document.createElement('h2');
-    name.textContent = panel.name;
+    name.textContent = panelLabel(panel);
     const previews = document.createElement('div');
     previews.className = 'work-previews';
     const resultMode = panel.traced ? (panelHasColor(panel) ? variant : 'ink') : null;
@@ -205,11 +221,12 @@
       const preview = document.createElement(mode ? 'button' : 'div');
       preview.className = 'work-preview';
       const label = document.createElement('span');
-      label.textContent = title;
+      label.textContent = t(title);
       preview.append(label);
       if (mode) {
         preview.type = 'button';
-        preview.setAttribute('aria-label', panel.name + 'の' + title + 'を表示');
+        preview.dataset.exportKey = index + ':' + mode;
+        preview.setAttribute('aria-label', t(panel.name + 'の' + title + 'を表示', 'Preview ' + t(title) + ' for ' + panelLabel(panel)));
         preview.onclick = () => openExport(panel, mode, preview);
         const image = document.createElement('img');
         image.alt = '';
@@ -217,13 +234,13 @@
         preview.append(image);
         if (title === '作業後') {
           const caption = document.createElement('small');
-          caption.textContent = exportLabels[mode];
+          caption.textContent = labelFor(mode);
           preview.append(caption);
         }
       } else {
         const placeholder = document.createElement('span');
         placeholder.className = 'work-preview-empty';
-        placeholder.textContent = 'トレス前';
+        placeholder.textContent = t('トレス前');
         preview.append(placeholder);
       }
       previews.append(preview);
@@ -231,8 +248,8 @@
     const edit = document.createElement('button');
     edit.className = 'work-edit';
     edit.type = 'button';
-    edit.textContent = '作業画面で開く';
-    edit.setAttribute('aria-label', panel.name + 'を作業画面で開く');
+    edit.textContent = t('作業画面で開く');
+    edit.setAttribute('aria-label', t(panel.name + 'を作業画面で開く', 'Open ' + panelLabel(panel) + ' in workspace'));
     edit.onclick = () => {
       if (selection.index !== index) selection.variant = 'a';
       selection.index = index;
@@ -276,7 +293,7 @@
       if (used.has(role.id)) row.dataset.used = 'true';
       const name = document.createElement('button');
       name.type = 'button';
-      name.textContent = role.name;
+      name.textContent = roleLabel(role);
       name.setAttribute('aria-pressed', String(role.id === selection.role));
       name.addEventListener('click', () => {
         selection.role = role.id;
@@ -289,7 +306,7 @@
         picker.type = 'button';
         picker.className = 'layer-color';
         picker.dataset.colorVariant = variant;
-        picker.setAttribute('aria-label', role.name + ' 配色 ' + variant.toUpperCase());
+        picker.setAttribute('aria-label', roleLabel(role) + ' · ' + labelFor(variant));
         const chip = document.createElement('span');
         chip.style.backgroundColor = role[variant];
         picker.append(chip);
@@ -299,7 +316,7 @@
       const visible = document.createElement('input');
       visible.type = 'checkbox';
       visible.checked = !role.hidden;
-      visible.setAttribute('aria-label', role.name + 'レイヤーを表示');
+      visible.setAttribute('aria-label', t(role.name + 'レイヤーを表示', 'Show ' + roleLabel(role) + ' layer'));
       visible.addEventListener('change', () => {
         remember();
         closeReplay();
@@ -322,7 +339,7 @@
     selection.variant = variant;
     state = { ...state, roles: state.roles.map(item => item.id === id ? { ...item, [variant]: hex } : item) };
     render(refresh);
-    report('配色 ' + variant.toUpperCase() + ' の色を更新しました。');
+    report('配色 ' + variant.toUpperCase() + ' の色を更新しました。', 'Palette ' + variant.toUpperCase() + ' color updated.');
   }
 
   function setColorPreview(hex) {
@@ -333,7 +350,7 @@
   function openColorEditor(role, variant) {
     colorEdit = { id: role.id, variant };
     const hex = role[variant];
-    $('color-target').textContent = role.name + ' · 配色 ' + variant.toUpperCase();
+    $('color-target').textContent = roleLabel(role) + ' · ' + labelFor(variant);
     $('color-original').style.backgroundColor = hex;
     $('color-hex').value = hex;
     setColorPreview(hex);
@@ -369,7 +386,8 @@
     $('quick-colors').replaceChildren(...quick.map((hex, i) => {
       const button = document.createElement('button');
       button.type = 'button';
-      button.setAttribute('aria-label', ['桜', '山吹', '若葉', '浅葱', '藤', '紅紫', '墨紫', '白'][i] + 'に変更');
+      const color = ['桜', '山吹', '若葉', '浅葱', '藤', '紅紫', '墨紫', '白'][i];
+      button.setAttribute('aria-label', t(color + 'に変更', 'Change to ' + t(color)));
       button.setAttribute('aria-pressed', String(role[selection.variant] === hex));
       const swatch = document.createElement('span');
       swatch.style.backgroundColor = hex;
@@ -387,7 +405,7 @@
   function renderScreen() {
     const gallery = selection.view === 'works';
     const preview = Boolean(exportSelection);
-    $('screen-heading').textContent = preview ? '画像プレビュー' : gallery ? '画像一覧' : '作業画面';
+    $('screen-heading').textContent = t(preview ? '画像プレビュー' : gallery ? '画像一覧' : '作業画面');
     $('work-screen').setAttribute('aria-pressed', String(!gallery));
     $('image-screen').setAttribute('aria-pressed', String(gallery));
     document.querySelector('main').classList.toggle('single-screen', gallery || preview);
@@ -419,13 +437,13 @@
     const height = panel.originalFile ? panel.originalHeight : panel.height;
     const variant = comparing ? $('painting-variant').value : selection.variant;
     $('painting-dimensions').textContent = [
-      colored && !comparing ? exportLabels[variant] : '',
-      (panel.originalFile ? '元寸 ' : '') + dimensions(width, height),
+      colored && !comparing ? labelFor(variant) : '',
+      (panel.originalFile ? t('元寸') + ' ' : '') + dimensions(width, height),
     ].filter(Boolean).join(' · ');
   }
 
   function render(refreshRoles = true) {
-    $('project-name').textContent = state.name;
+    $('project-name').textContent = state.demo || state.name === '新しい原稿' ? t(state.name) : state.name;
     $('threshold').value = state.threshold;
     $('threshold-value').textContent = state.threshold;
     $('undo').disabled = history.length === 0;
@@ -444,7 +462,7 @@
     if (!roles.some(role => role.id === selection.role)) selection.role = roles[0]?.id ?? null;
     if (exportSelection && !state.panels.includes(exportSelection.panel)) clearExport();
     renderScreen();
-    $('active-panel-name').textContent = panel.name;
+    $('active-panel-name').textContent = panelLabel(panel);
     $('work-views').hidden = !panel.traced;
     $('result-view').hidden = !panel.isColor && !panelHasColor(panel);
     $('play').hidden = !panel.traced;
@@ -454,25 +472,25 @@
       if (refreshRoles) renderRoles();
       renderQuick();
     }
-    drawViews();
+    if (!exportSelection) drawViews();
   }
 
-  function report(message) {
-    $('status').textContent = message;
+  function report(message, english) {
+    writeMessage('status', message, english);
   }
 
   function setImportFeedback(kind = '', message = '') {
     const feedback = $('import-feedback');
     feedback.dataset.state = kind;
     $('import-progress').hidden = kind !== 'busy';
-    $('import-message').textContent = message;
+    writeMessage('import-message', message);
     feedback.hidden = !message;
   }
 
   function updateSourceKind() {
     const panel = state.panels[selection.index];
-    $('source-kind').textContent = (panel.isColor ? 'カラー原稿' : 'モノクロ原稿')
-      + (replay && replay.position < 1 ? ' · 工程の再生中' : panel.traced ? ' · トレス済み' : ' · トレス前');
+    $('source-kind').textContent = t(panel.isColor ? 'カラー原稿' : 'モノクロ原稿')
+      + ' · ' + t(replay && replay.position < 1 ? '工程の再生中' : panel.traced ? 'トレス済み' : 'トレス前');
   }
 
   function download(blob, name) {
@@ -642,7 +660,7 @@
     const index = selection.index;
     const active = state.panels[index];
     if (active.traced && panelHasColor(active)
-      && !window.confirm('この原稿の色を元絵から取り直しますか？')) return;
+      && !window.confirm(t('この原稿の色を元絵から取り直しますか？'))) return;
     setImportFeedback();
     const panel = { ...active, markers: [], sourceRoles: [], traced: true };
     const panels = state.panels.map((item, i) => i === index ? panel : item);
@@ -673,11 +691,7 @@
   function openExport(panel, mode, opener) {
     exportSelection = { panel, mode, opener };
     const image = output(panel, mode);
-    image.setAttribute('aria-label', panel.name + ' ' + exportLabels[mode]);
     $('export-image').replaceChildren(image);
-    $('export-target').textContent = panel.name;
-    $('export-heading').textContent = exportLabels[mode];
-    $('close-export').textContent = selection.view === 'works' ? '← 画像一覧に戻る' : '← 作業画面に戻る';
     const formats = mode === 'source' ? ['png']
       : mode === 'ink' && panelHasColor(panel) ? ['png', 'svg']
         : ['png', 'psd', 'svg', 'json'];
@@ -690,19 +704,35 @@
     sizeField.replaceChildren();
     $('export-size-control').hidden = !panel.originalFile;
     if (panel.originalFile) {
-      sizeField.add(new Option('元寸 ' + dimensions(panel.originalWidth, panel.originalHeight), 'original'));
-      sizeField.add(new Option('プレビュー寸法 ' + dimensions(panel.width, panel.height), 'preview'));
+      sizeField.add(new Option('', 'original'));
+      sizeField.add(new Option('', 'preview'));
     }
-    $('export-size-note').textContent = panel.originalFile
-      ? '画面は ' + dimensions(panel.width, panel.height) + ' のプレビューです。元寸を選ぶと保存時に原本から処理します。'
-      : panel.originalWidth ? '原稿は元寸保存の上限（1,600万画素）を超えています。保存寸法は '
-        + dimensions(panel.width, panel.height) + ' です。'
-        : '保存寸法は ' + dimensions(panel.width, panel.height) + ' です。';
-    $('export-help').textContent = mode === 'source' ? '元絵は PNG で保存できます。'
-      : formats.length === 2 ? '色レイヤー付きの PSD と座標 JSON は、配色 A または B の画像から保存できます。' : '';
-    $('export-status').textContent = '';
+    renderExportLabels();
+    writeMessage('export-status', '');
     renderScreen();
     $('export-heading').focus();
+  }
+
+  function renderExportLabels() {
+    const { panel, mode } = exportSelection;
+    $('export-image').firstElementChild.setAttribute('aria-label', panelLabel(panel) + ' ' + labelFor(mode));
+    $('export-target').textContent = panelLabel(panel);
+    $('export-heading').textContent = labelFor(mode);
+    $('close-export').textContent = t(selection.view === 'works' ? '← 画像一覧に戻る' : '← 作業画面に戻る');
+    const size = dimensions(panel.width, panel.height);
+    if (panel.originalFile) {
+      const [original, preview] = $('export-size').options;
+      original.textContent = t('元寸') + ' ' + dimensions(panel.originalWidth, panel.originalHeight);
+      preview.textContent = t('プレビュー寸法') + ' ' + size;
+    }
+    $('export-size-note').textContent = panel.originalFile
+      ? t('画面は ' + size + ' のプレビューです。元寸を選ぶと保存時に原本から処理します。',
+        'This preview is ' + size + '. Select Original size to process the source file again.')
+      : panel.originalWidth ? t('原稿は元寸保存の上限（1,600万画素）を超えています。保存寸法は ' + size + ' です。',
+        'The original exceeds the 16-million-pixel export limit. The output size is ' + size + '.')
+        : t('保存寸法は ' + size + ' です。', 'The output size is ' + size + '.');
+    $('export-help').textContent = t(mode === 'source' ? '元絵は PNG で保存できます。'
+      : mode === 'ink' && panelHasColor(panel) ? '色レイヤー付きの PSD と座標 JSON は、配色 A または B の画像から保存できます。' : '');
   }
 
   function dimensions(width, height) {
@@ -747,8 +777,7 @@
     render();
     if (!opener) return;
     // Re-rendered canvases and thumbnails replace the old controls.
-    const label = opener.getAttribute('aria-label');
-    [...$('view').querySelectorAll('button')].find(button => button.getAttribute('aria-label') === label)?.focus();
+    $('view').querySelector('[data-export-key="' + opener.dataset.exportKey + '"]')?.focus();
   }
 
   function savePsd(panel, mode) {
@@ -765,7 +794,7 @@
   function clearPaintingFeedback(message = '') {
     paintingRetry = undefined;
     $('painting-preview').hidden = true;
-    $('painting-feedback').textContent = message;
+    writeMessage('painting-feedback', message);
     $('painting-feedback').hidden = !message;
   }
 
@@ -799,12 +828,15 @@
       }
       const name = panel.name + (mode === 'b' ? '-b' : '') + '-' + preset + (original ? '-original' : '') + '.psd';
       download(blob, name);
-      clearPaintingFeedback(name + ' のダウンロードを開始しました。');
+      clearPaintingFeedback();
+      downloadMessage('painting-feedback', name);
+      $('painting-feedback').hidden = false;
     } catch (error) {
       clearPaintingFeedback(original ? error.message : 'PSDを作成できませんでした。もう一度お試しください。');
       if (original) {
         paintingRetry = { panel, mode, preset };
-        $('painting-preview').textContent = 'プレビュー寸法で保存（' + dimensions(panel.width, panel.height) + '）';
+        const size = dimensions(panel.width, panel.height);
+        writeMessage('painting-preview', 'プレビュー寸法で保存（' + size + '）', 'Save at preview size (' + size + ')');
         $('painting-preview').hidden = false;
       }
     } finally {
@@ -841,7 +873,7 @@
 
   function downloadExport(blob, name) {
     download(blob, name);
-    $('export-status').textContent = name + ' のダウンロードを開始しました。';
+    downloadMessage('export-status', name);
   }
 
   function openReplay({ returnToComparison = false } = {}) {
@@ -983,13 +1015,12 @@
     const live = active && model.running;
     traceMonitor.toggleAttribute('data-painting', painting);
     traceMonitor.toggleAttribute('data-live', live);
-    const action = painting ? '彩色' : 'トレス';
-    const text = live ? action + '中' : active ? '一時停止'
-      : painting || model.paths.length ? action + '完了' : '輪郭なし';
-    const title = action + 'モニター';
+    const text = t(live ? (painting ? '彩色中' : 'トレス中') : active ? '一時停止'
+      : painting || model.paths.length ? (painting ? '彩色完了' : 'トレス完了') : '輪郭なし');
+    const title = t(painting ? '彩色モニター' : 'トレスモニター');
     if ($('trace-monitor-title').textContent !== title) {
       $('trace-monitor-title').textContent = title;
-      traceZoom.canvas.setAttribute('aria-label', '現在の' + action + '位置の拡大');
+      traceZoom.canvas.setAttribute('aria-label', t(painting ? '現在の彩色位置の拡大' : '現在のトレス位置の拡大'));
     }
     if ($('trace-monitor-state').textContent !== text) $('trace-monitor-state').textContent = text;
   }
@@ -1001,9 +1032,9 @@
     const format = value => traceCount.format(value);
     const values = {
       stroke: format(active?.stroke ?? (finished ? model.paths.length : 0)),
-      strokeTotal: '全 ' + format(model.paths.length) + ' 筆',
+      strokeTotal: t('全 ' + format(model.paths.length) + ' 筆', 'of ' + format(model.paths.length)),
       points: format(active?.pointCount ?? (finished ? model.pointCount : 0)),
-      pointTotal: '全 ' + format(model.pointCount) + ' 点',
+      pointTotal: t('全 ' + format(model.pointCount) + ' 点', 'of ' + format(model.pointCount)),
       width: active?.width ? format(active.width) + ' px' : '—',
       strokePoints: active ? format(active.reached) + ' / ' + format(active.points.length) : '—',
       x: active ? active.pointer[0].toFixed(1) : '—',
@@ -1025,7 +1056,7 @@
     chip.hidden = !color;
     updateMonitorValues(percent, {
       paintStep: traceCount.format(job ? jobIndex + 1 : model.jobs.length),
-      paintTotal: '全 ' + traceCount.format(model.jobs.length) + ' 工程',
+      paintTotal: t('全 ' + traceCount.format(model.jobs.length) + ' 工程', 'of ' + traceCount.format(model.jobs.length)),
       paintColor: color?.toUpperCase() ?? '—',
       paintPixels: job ? traceCount.format(job.size) + ' px' : '—',
       paintStepProgress: job ? (100 * (progress - job.start) / job.length).toFixed(1) + '%' : '—',
@@ -1115,14 +1146,14 @@
     ctx.restore();
   }
 
-  function drawReplay(t, model = replay) {
+  function drawReplay(position, model = replay) {
     const { ctx, panel, frame, raw, inkPixels, inkTimeline, colors, timing, jobs, colorStart } = model;
     const visible = model === replay;
     const monitor = visible && !traceMonitor.hidden;
-    model.position = t;
-    if (visible) $('scrub').value = Math.round(t * 1000);
-    if (t === 1) {
-      if (visible) $('phase').textContent = '仕上がり';
+    model.position = position;
+    if (visible) $('scrub').value = Math.round(position * 1000);
+    if (position === 1) {
+      if (visible) $('phase').textContent = t('仕上がり');
       if (monitor) {
         if (jobs.length) updatePaintMonitor(model, 1);
         else updateTraceMonitor(model, 1);
@@ -1132,10 +1163,10 @@
       return;
     }
     const contourEnd = colorStart * .95;
-    if (t < colorStart) {
-      const progress = t / contourEnd;
+    if (position < colorStart) {
+      const progress = position / contourEnd;
       const guide = Math.max(0, (.19 * (1 - progress)) * 1.1);
-      if (visible) $('phase').textContent = 'ペンでトレス';
+      if (visible) $('phase').textContent = t('ペンでトレス');
       const d = frame.data;
       for (let i = 0; i < d.length; i += 4) {
         const k = i / 4;
@@ -1158,8 +1189,8 @@
       }
       return;
     }
-    if (visible) $('phase').textContent = '彩色';
-    const colorTime = (t - colorStart) / (1 - colorStart);
+    if (visible) $('phase').textContent = t('彩色');
+    const colorTime = (position - colorStart) / (1 - colorStart);
     const d = frame.data;
     for (let i = 0; i < timing.length; i++) {
       const k = i * 4;
@@ -1190,8 +1221,7 @@
     updateTraceState(model);
     const cycle = model.duration / (multiplier('draw-speed') * multiplier('speed'));
     const start = performance.now() - model.position * cycle;
-    $('play').textContent = '▶ はじめから再生';
-    $('replay-toggle').textContent = '一時停止';
+    renderReplayControls();
     function tick(now) {
       if (replay !== model || !model.running) return;
       const t = Math.min(1, (now - start) / cycle);
@@ -1215,8 +1245,7 @@
     cancelAnimationFrame(replay.raf);
     replay.running = false;
     updateTraceState(replay);
-    $('replay-toggle').textContent = replay.position === 1 ? '↶ 巻き戻す' : replay.position === 0 ? '再生' : '再開';
-    $('play').textContent = replay.position === 1 ? '↶ 巻き戻す' : '▶ はじめから再生';
+    renderReplayControls();
     updateSourceKind();
   }
 
@@ -1224,11 +1253,19 @@
     pauseReplay();
     replay = null;
     $('replay').hidden = true;
-    $('play').textContent = '▶ 工程を再生';
+    renderReplayControls();
     if (state) {
       renderScreen();
       updateSourceKind();
     }
+  }
+
+  function renderReplayControls() {
+    $('play').textContent = t(!replay ? '▶ 工程を再生' : replay.position === 1 ? '↶ 巻き戻す' : '▶ はじめから再生');
+    if (!replay) return;
+    $('replay-toggle').textContent = t(replay.running ? '一時停止'
+      : replay.position === 1 ? '↶ 巻き戻す' : replay.position === 0 ? '再生' : '再開');
+    $('trace-monitor-toggle').textContent = t(traceMonitor.hidden ? '計器を表示' : '計器を隠す');
   }
 
   function saveVideo() {
@@ -1251,7 +1288,7 @@
     }
     recording = true;
     $('save-video').disabled = true;
-    $('save-video').textContent = '動画を作成中';
+    $('save-video').textContent = t('動画を作成中');
     const chunks = [];
     let failed = false;
     let frameId;
@@ -1261,7 +1298,7 @@
       cancelAnimationFrame(frameId);
       stream.getTracks().forEach(track => track.stop());
       $('save-video').disabled = false;
-      $('save-video').textContent = '動画を保存';
+      $('save-video').textContent = t('動画を保存');
       if (failed || !chunks.length) return report('動画を作成できませんでした。');
       download(new Blob(chunks, { type: 'video/webm' }), panel.name + '-工程.webm');
       report('工程動画のダウンロードを開始しました。');
@@ -1322,19 +1359,23 @@
     const open = traceMonitor.hidden;
     traceMonitor.hidden = !open;
     event.currentTarget.setAttribute('aria-expanded', String(open));
-    event.currentTarget.textContent = open ? '計器を隠す' : '計器を表示';
+    renderReplayControls();
     if (open && !replay.running) drawReplay(replay.position);
   };
   function multiplier(id) { return Number($(id).value) / 100; }
+  function updateSpeedLabel(id) {
+    const rate = multiplier(id);
+    $(id + '-value').textContent = t(rate + '倍', rate + '×');
+  }
   function restoreSpeeds(preferences = {}) {
     for (const [id, name] of [['draw-speed', 'drawSpeed'], ['speed', 'playbackSpeed']]) {
       const value = preferences?.[name];
       $(id).value = Number.isInteger(value) && value >= 25 && value <= 250 ? value : 100;
-      $(id + '-value').textContent = multiplier(id) + '倍';
+      updateSpeedLabel(id);
     }
   }
   for (const id of ['draw-speed', 'speed']) $(id).oninput = () => {
-    $(id + '-value').textContent = multiplier(id) + '倍';
+    updateSpeedLabel(id);
     if (replay?.running) {
       pauseReplay();
       resumeReplay();
@@ -1366,7 +1407,7 @@
     report('取り消した編集をやり直しました。');
   };
   $('reset-demo').onclick = async () => {
-    if (history.length && !window.confirm('今の編集を閉じて、作例に戻りますか？')) return;
+    if (history.length && !window.confirm(t('今の編集を閉じて、作例に戻りますか？'))) return;
     closeReplay();
     try {
       await startDemo();
@@ -1423,7 +1464,7 @@
       view: defaultWorkView(project.panels[index]) };
     restoreSpeeds(preferences);
     render();
-    report(project.panels.length + '枚のプロジェクトを開きました。');
+    report(project.panels.length + '枚のプロジェクトを開きました。', 'Opened a project with ' + project.panels.length + ' image(s).');
   });
   $('import').onclick = () => $('images').click();
   $('replace').onclick = () => $('replacement').click();
@@ -1462,7 +1503,8 @@
     selection.view = 'ink';
     render();
     setImportFeedback();
-    report(panels.length + '枚を読み込みました。「トレスする」で処理を開始します。');
+    report(panels.length + '枚を読み込みました。「トレスする」で処理を開始します。',
+      'Imported ' + panels.length + ' image(s). Select Trace to start.');
   });
   $('export').onclick = async () => {
     const target = exportSelection;
@@ -1476,14 +1518,14 @@
         'work-screen', 'image-screen'].map($);
       const previous = locked.map(input => input.disabled);
       locked.forEach(input => { input.disabled = true; });
-      $('export-status').textContent = '元寸で処理中…';
+      writeMessage('export-status', '元寸で処理中…');
       try {
         const blob = await originalExport(panel, mode, type);
         const suffix = type === 'png' ? '-' + mode : type === 'json' ? '-coordinates'
           : mode === 'b' ? '-b' : type === 'svg' && mode === 'ink' && panelHasColor(panel) ? '-ink' : '';
         downloadExport(blob, panel.name + suffix + '-original.' + type);
       } catch (error) {
-        $('export-status').textContent = error.message || '元寸で保存できませんでした。プレビュー寸法で保存できます。';
+        writeMessage('export-status', error.message || '元寸で保存できませんでした。プレビュー寸法で保存できます。');
       } finally {
         savingExport = false;
         locked.forEach((input, i) => { input.disabled = previous[i]; });
@@ -1498,20 +1540,29 @@
           if (exportSelection === target) downloadExport(blob, panel.name + '-' + mode + '.png');
           else download(blob, panel.name + '-' + mode + '.png');
         } else if (exportSelection === target) {
-          $('export-status').textContent = 'PNGを作成できませんでした。';
+          writeMessage('export-status', 'PNGを作成できませんでした。');
         }
       }, 'image/png');
     } catch (error) {
-      $('export-status').textContent = 'ファイルを作成できませんでした。もう一度お試しください。';
+      writeMessage('export-status', 'ファイルを作成できませんでした。もう一度お試しください。');
       console.error(error);
     }
   };
-  $('export-type').onchange = () => { $('export-status').textContent = ''; };
+  $('export-type').onchange = () => writeMessage('export-status', '');
   $('painting-recolor').onclick = () => savePainting('recolor');
   $('painting-touchup').onclick = () => savePainting('touchup');
   $('painting-variant').onchange = () => clearPaintingFeedback();
   $('painting-preview').onclick = () => paintingRetry && savePainting(paintingRetry.preset, paintingRetry);
   $('close-export').onclick = closeExport;
+  onLanguageChange(() => {
+    if (state) render();
+    if (exportSelection) renderExportLabels();
+    renderReplayControls();
+    if (replay) drawReplay(replay.position);
+    $('save-video').textContent = t(recording ? '動画を作成中' : '動画を保存');
+    for (const id of ['draw-speed', 'speed']) updateSpeedLabel(id);
+    for (const [id, [japanese, english]] of messages) $(id).textContent = t(japanese, english);
+  });
   const surfaces = [...document.querySelectorAll('header, main')];
   surfaces.forEach(element => { element.inert = true; });
   startDemo().catch(demoFailed).finally(() => surfaces.forEach(element => { element.inert = false; }));
