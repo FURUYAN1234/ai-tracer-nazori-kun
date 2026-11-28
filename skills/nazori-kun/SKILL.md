@@ -1,0 +1,25 @@
+---
+name: nazori-kun
+description: Use AI Tracer Nazori-kun (AIトレーサー なぞり君) to trace an existing illustration, recover flat colors, preview the inking and coloring replay, choose a PNG, PSD, SVG or JSON export, or process a local PNG with the app's MCP server.
+---
+
+# AI Tracer Nazori-kun
+
+Use the [web app](https://furuyan1234.github.io/ai-tracer-nazori-kun/) for interactive tracing, palettes, and replay. Use the [official source and manual](https://github.com/FURUYAN1234/ai-tracer-nazori-kun) for local installation and MCP setup. Choose Japanese or English from the header. The tracing engine processes supplied pixels locally and needs no inference API or API key.
+
+## Choose the output
+
+- Use the browser for PNG, JPEG, or WebP input, pen and palette editing, playback, painting-ready PSDs, and original-size processing. Trace the image and compare the result with the original before exporting.
+- For color corrections on a new layer, use **Touch up current palette / 今の配色に加筆**. To paint below the locked ink on white paper, use **Paint from line art / 線画から塗る**. In CLIP STUDIO PAINT, select the empty working layer directly below the ink. The color folder can be shown for reference.
+- Use SVG for editable paths, coordinate JSON for geometry and replay order, project JSON to reopen the whole project, and WebM for playback in a supported browser. Coordinate JSON cannot reopen a project.
+- The browser preview has a maximum 1,600 px long edge. For larger artwork, select **Original size / 元寸** when offered. If the original exceeds the 16 million pixel limit or the contour or color complexity limit, use **Preview size / プレビュー寸法** and state the dimensions delivered.
+
+## Use local MCP for a PNG
+
+1. Confirm the requested source file and the designated workspace. Use an existing authorized session if available. For a new local stdio session, configure the MCP client to run `node mcp.cjs --workspace "<absolute workspace path>"` from the extracted app. The Windows launcher also shows an authenticated loopback HTTP endpoint and the connection file. Keep its bearer token local.
+2. Inspect the exposed tool schema, then call `nazori_trace_png` with a workspace-relative `input` path. Use an 8-bit non-interlaced PNG with each side at most 1,600 px. The pen values are `g`, `fine`, `brush`, and `original`. Defaults are `g`, strength `100`, and threshold `180`. Adjust the threshold based on visible lines in a monochrome source.
+3. Resolve the returned paths inside the workspace and verify the PNG, PSD, SVG, and coordinate JSON files. Check that the preview dimensions and expected line and color content match the request. Interactive palette variants, recording, and painting-ready PSD presets use the browser. Confirm the actual output before reporting success.
+
+## Check the result
+
+Compare line continuity and color grouping against the source. Light lines and similar colors may merge or disappear. If the input exceeds MCP limits, use the browser or discuss an acceptable resize before creating a derivative. Preserve the source file and keep results local unless the user directs you to publish or transfer them.

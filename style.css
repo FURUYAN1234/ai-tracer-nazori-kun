@@ -30,8 +30,9 @@ input[type='range'], input[type='checkbox'] { accent-color: var(--accent); }
 .mark i:nth-child(4) { background: #edbb88; }
 .version { font: 10px/1.5 'Cascadia Mono', monospace; letter-spacing: .09em; color: var(--muted); }
 .toolbar, .undo-tools { display: flex; gap: 7px; flex-wrap: wrap; }
+.undo-tools { align-items: flex-start; }
 .toolbar { justify-content: flex-end; margin-inline-start: auto; max-width: 100%; min-width: 0; }
-.toolbar :is(button, .manual-link) { flex: none; white-space: nowrap; }
+.toolbar :is(button, select, .manual-link) { flex: none; white-space: nowrap; }
 .manual-link { display: inline-flex; align-items: center; gap: .45em; white-space: nowrap; text-decoration: none; }
 .manual-link span { color: var(--muted); font-size: .77em; letter-spacing: .04em; }
 #project-saves { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; color: var(--muted); font-size: 11px; }

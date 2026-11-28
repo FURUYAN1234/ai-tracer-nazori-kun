@@ -8,6 +8,7 @@
   <script defer src="engine.js"></script>
   <script defer src="psd.js"></script>
   <script defer src="raster-source.js"></script>
+  <script defer src="locale.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -19,6 +20,10 @@
       <button id="open-project" type="button">プロジェクトを開く</button>
       <button id="save-project" type="button" aria-describedby="project-saves">プロジェクトを保存</button>
       <a class="manual-link" href="downloads/nazori-kun-manual.pdf" target="_blank" rel="noopener">操作マニュアル <span>PDF</span></a>
+      <select id="language" aria-label="表示言語 / Display language">
+        <option value="ja" lang="ja">日本語</option>
+        <option value="en" lang="en">English</option>
+      </select>
       <input id="images" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
       <input id="replacement" type="file" accept="image/png,image/jpeg,image/webp" hidden>
       <input id="project" type="file" accept=".json,application/json" hidden>

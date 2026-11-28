@@ -15,7 +15,9 @@ test('the public build is versioned, cannot request remote data, and contains on
     const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
     assert.ok(html.includes('v' + version));
     assert.match(html, /connect-src 'none'/);
-    assert.match(html, /<script defer src="app\.js"><\/script>/);
+    assert.ok(html.includes(`<script defer src="locale.js?v=${version}"></script>`));
+    assert.ok(html.includes(`<script defer src="app.js?v=${version}"></script>`));
+    assert.match(html, /id="language"[^>]*>[\s\S]*?<option value="ja"[^>]*>日本語<\/option>\s*<option value="en"[^>]*>English<\/option>/);
     const psdVersion = createHash('sha256').update(await readFile(join(output, 'psd.js'))).digest('hex').slice(0, 12);
     assert.ok(html.includes(`src="psd.js?v=${psdVersion}"`));
     assert.doesNotMatch(html, /id="auto-color"|src="monoline\.js"/);
@@ -38,7 +40,7 @@ test('the public build is versioned, cannot request remote data, and contains on
     assert.match(html, /id="export-size"/);
     assert.match(html, /worker-src 'self'/);
     assert.deepEqual((await readdir(output)).sort(), [
-      '.nojekyll', 'LICENSE', 'app.js', 'downloads', 'engine.js', 'examples', 'export-worker.js', 'index.html', 'psd.js', 'raster-source.js', 'style.css',
+      '.nojekyll', 'LICENSE', 'app.js', 'downloads', 'engine.js', 'examples', 'export-worker.js', 'index.html', 'locale.js', 'psd.js', 'raster-source.js', 'style.css',
     ]);
     assert.match(html, /href="downloads\/nazori-kun-manual\.pdf"[^>]*>操作マニュアル/);
     const manual = await readFile(join(output, 'downloads', 'nazori-kun-manual.pdf'));

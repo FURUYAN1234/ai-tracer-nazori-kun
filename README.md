@@ -1,10 +1,12 @@
 # AI Tracer Nazori-kun / AIトレーサー なぞり君
 
 [![Open the web app / Webアプリを開く](docs/assets/button-open.png)](https://furuyan1234.github.io/ai-tracer-nazori-kun/)
-<a href="https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.1.7.zip"><img src="docs/assets/button-download-zip.png" alt="Download the v0.1.7 source ZIP / v0.1.7のソースZIPをダウンロード" width="232" height="53"></a>
-[![Download the manual PDF / 操作マニュアルPDFをダウンロード](docs/assets/button-manual.png)](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/releases/latest/download/nazori-kun-manual.pdf)
+<a href="https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.1.8.zip"><img src="docs/assets/button-download-zip.png" alt="Download the v0.1.8 source ZIP / v0.1.8のソースZIPをダウンロード" width="232" height="53"></a>
+[![Download the bilingual manual PDF / 日英操作マニュアルPDFをダウンロード](docs/assets/button-manual.png)](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/releases/latest/download/nazori-kun-manual.pdf)
+[![Download the Nazori-kun skill ZIP / なぞり君専用スキルをダウンロード](https://img.shields.io/badge/ZIP-Nazori--kun%20Skill%20%2F%20専用スキル-804376?style=for-the-badge)](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/releases/latest/download/nazori-kun-skill.zip)
+[![Read the illustrated note guide / noteの画像付き解説を読む](https://img.shields.io/badge/note-Illustrated%20Guide%20%2F%20画像付き解説-804376?style=for-the-badge)](https://note.com/happy_duck780/n/n75301de9493a)
 
-[v0.1.4 walkthrough (YouTube) / v0.1.4の操作動画（YouTube）](https://youtu.be/Zf8ESjz5FSs) · [Illustrated guide and narrated demo / 画像付き解説と実演動画（note）](https://note.com/happy_duck780/n/n75301de9493a) · [Releases / リリース](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/releases) · [AI Manga Creative Suite](https://note.com/happy_duck780/n/nbdf826604ce7)
+[v0.1.4 walkthrough (YouTube) / v0.1.4の操作動画（YouTube）](https://youtu.be/Zf8ESjz5FSs) · [Releases / リリース](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/releases) · [AI Manga Creative Suite](https://note.com/happy_duck780/n/nbdf826604ce7)
 
 Watch a pen retrace the lines in an illustration. On a color original, a brush then applies colors sampled from the same image. When the drawing ends, the workspace puts the original beside the reconstructed result. / イラストを読み込み、ペン先が元絵をなぞって線を引き直すところを見られます。カラー原稿ではその後、筆が元絵から拾った色を塗ります。工程が終わると、作業画面に元絵とトレス結果が並びます。
 
@@ -15,7 +17,7 @@ The browser runs the entire drawing pipeline locally with explicit algorithms an
 ### Windows launcher / Windowsのバッチ起動
 
 1. Install [Node.js](https://nodejs.org/) 22.15 or later. / [Node.js](https://nodejs.org/) 22.15以降をインストールします。
-2. [Download the v0.1.7 source ZIP / v0.1.7のソースZIPをダウンロード](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.1.7.zip) and choose **Extract All**. / ZIPを保存して右クリックし、 **すべて展開** を選びます。
+2. [Download the v0.1.8 source ZIP / v0.1.8のソースZIPをダウンロード](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.1.8.zip) and choose **Extract All**. / ZIPを保存して右クリックし、 **すべて展開** を選びます。
 3. Double-click `start_nazori.bat` in the extracted folder. The launcher checks the official GitHub release, verifies updated files, and opens the app at `http://127.0.0.1:8000/`. It also starts a local MCP endpoint. / 展開先の `start_nazori.bat` をダブルクリックします。公式GitHubの最新版を確認し、更新ファイルを検証してからブラウザーで `http://127.0.0.1:8000/` を開きます。同時にローカルMCPの接続先が立ち上がります。
 4. Keep the console open while using the local app. Press Ctrl+C there to stop. If an update fails, the launcher uses a working version. / 使用中は起動ウィンドウを開いたままにします。終了はそのウィンドウでCtrl+Cです。更新に失敗した場合は、起動できる版を使います。
 
@@ -69,7 +71,13 @@ Open a thumbnail from **画像一覧**, or use **保存…** above an image in t
 
 **プロジェクトを保存** stores original images, palettes, region boundaries, pen and speed settings, and the selected image in a project JSON file. Open it with **プロジェクトを開く** to resume. **原稿の操作 → 同じ設定で原稿を差し替え** lets you use your current pen settings with a new image. / **プロジェクトを保存** は原稿・配色・塗り分け境界・ペン・速度・選択中の画像をプロジェクトJSONに記録します。**プロジェクトを開く** で続きから作業できます。**原稿の操作 → 同じ設定で原稿を差し替え** は、今のペン設定で別の原稿をトレスするときに使います。
 
-For the full illustrated workflow, choose **操作マニュアル PDF** in the application header. The PDF includes the file types, API settings, and local MCP setup. / 画面上部の **操作マニュアル PDF** で、画像付きの手順、保存形式、API設定とローカルMCP連携を確認できます。
+Choose **English** or **日本語** in the header. The current artwork, palette, and replay position carry over when you switch, and the browser remembers your choice. / 画面上部の **日本語 / English** で表示を切り替えます。作業中の原稿、配色、再生位置は引き継がれ、選んだ言語はブラウザーに保存されます。
+
+Open **User manual PDF / 操作マニュアル PDF** in the header. One file includes the Japanese and English instructions, with links to jump between languages. It covers installation, tracing, export formats, project recovery, and local MCP setup. / 画面上部の **操作マニュアル PDF** から、日英両方の操作手順を収めたPDFを開けます。文書内のリンクで言語を移動でき、起動、トレス、保存形式、作業の再開、ローカルMCPの接続を確認できます。
+
+### Optional agent skill / AIエージェント用スキル
+
+Download the skill ZIP above and extract the `nazori-kun` folder into your agent's skills directory. It contains one `SKILL.md` with guidance for choosing exports, inspecting results and using local MCP. The app works independently of the skill. / 上のスキルZIPを展開し、`nazori-kun` フォルダーを使っているAIエージェントのスキル置き場にコピーします。同梱の `SKILL.md` に、保存形式の選び方、結果の確認、ローカルMCPの使い方を記載しています。アプリを手動で使う場合は導入不要です。
 
 ### PSD ready for painting / 塗り直し用PSD
 
@@ -88,7 +96,7 @@ The A/B comparison offers a palette selector. Monochrome traces offer Paint from
 
 Each import retains its aspect ratio. The workspace and WebM replay use a preview of up to 1,600 pixels on the long edge. For larger inputs up to 16 million pixels, the image preview offers **元寸** (original size, selected by default) and **プレビュー寸法** (preview size). Original-size PNG, PSD, SVG and coordinate JSON are traced from the original pixels on save, with the selected pen and color edits. Project JSON retains the compressed original when original-size export is available. / 原稿ごとに縦横比を保ち、作業画面とWebMは長辺1,600pxまでで再生します。より大きく1,600万画素以下の原稿では、画像プレビューの **保存サイズ** で **元寸**（初期選択）または **プレビュー寸法** を選べます。元寸では保存時に元の画素をトレスし、ペン・配色の設定を反映してPNG・PSD・SVG・座標JSONを保存します。元寸保存可能な原稿の圧縮原本はプロジェクトJSONにも入ります。
 
-Inputs above 16 million pixels are saved at preview size. Import is limited to 32 million pixels, 8,192 pixels per edge and 24 MB per file. Complex contours or layer data can also exceed the original-size budget. The save screen gives the reason and keeps preview-size export available. / 1,600万画素を超える原稿はプレビュー寸法で保存します。取り込みは3,200万画素、各辺8,192px、1枚24 MBまでです。輪郭やレイヤーの量が上限を超えたときも、理由を画面に表示し、プレビュー寸法で保存できます。
+Inputs above 16 million pixels are saved at preview size. Import is limited to 32 million pixels, 8,192 pixels per edge and 24 MiB per file. Complex contours or layer data can also exceed the original-size budget. The save screen gives the reason and keeps preview-size export available. / 1,600万画素を超える原稿はプレビュー寸法で保存します。取り込みは3,200万画素、各辺8,192px、1枚24 MiBまでです。輪郭やレイヤーの量が上限を超えたときも、理由を画面に表示し、プレビュー寸法で保存できます。
 
 ## Design and provenance / 設計と来歴
 
@@ -183,7 +191,7 @@ T_i(d)=\frac{\sum_{j=1}^{i-1}w(L_j)}{\sum_j w(L_j)}
 
 In the color phase, a color layer of area $A_j$ pixels receives a fraction $\sqrt{A_j}/\sum_k\sqrt{A_k}$ of the paint time. Its bounding box is divided into five horizontal bands. In band $b=0,\ldots,4$, let $u$ be the normalized horizontal position across the box. The fraction within the layer's window is $(b+u)/5$ in even bands and $(b+1-u)/5$ in odd bands. Only assigned pixels get a paint time. / 彩色では、色レイヤーごとの画素数 $A_j$ の平方根で持ち時間を配分します。外接矩形を横に5帯に分け、帯番号 $b$ が偶数なら左から右、奇数なら右から左へ進みます。色が割り当てられた画素だけに時刻を付けるので、筆が往復する帯でも領域の外には色が広がりません。
 
-The contour and color schedules reconstruct a plausible drawing process from a still image. A raster by itself provides no record of the artist's original stroke order or pen pressure. / この時間割は完成画像から再生用に組み立てたものです。元の作者の筆順や筆圧の記録は、静止画像に含まれていません。 [Ink timeline / 線の時刻](engine.js#L141-L189) · [Replay and color timing / 再生と彩色の時刻](app.js#L649-L754)
+The contour and color schedules reconstruct a plausible drawing process from a still image. A raster by itself provides no record of the artist's original stroke order or pen pressure. / この時間割は完成画像から再生用に組み立てたものです。元の作者の筆順や筆圧の記録は、静止画像に含まれていません。 [Ink timeline / 線の時刻](engine.js#L141-L189) · [Replay setup and color timing / 再生の準備と彩色の時刻](app.js#L879-L955)
 
 ## MCP
 

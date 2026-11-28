@@ -45,15 +45,16 @@ class Manual:
         pdfmetrics.registerFont(TTFont("NazoriBold", str(bold if bold.exists() else regular), subfontIndex=0))
         OUTPUT.parent.mkdir(exist_ok=True)
         self.pdf = canvas.Canvas(str(OUTPUT), pagesize=A4, invariant=True)
-        self.pdf.setTitle("AIトレーサー なぞり君 v" + VERSION + " 操作マニュアル")
+        self.pdf.setTitle("AI Tracer Nazori-kun v" + VERSION + " | 操作マニュアル / User Manual")
         self.pdf.setAuthor("FURU")
         self.page = 0
         self.y = 0
+        self.language = "ja"
 
     def paragraph(self, text, *, size=11, leading=17, color=INK, bold=False, left=LEFT, width=BODY_WIDTH):
         style = ParagraphStyle(
             "manual", fontName="NazoriBold" if bold else "Nazori", fontSize=size,
-            leading=leading, alignment=TA_LEFT, wordWrap="CJK", textColor=color,
+            leading=leading, alignment=TA_LEFT, wordWrap="CJK" if self.language == "ja" else None, textColor=color,
         )
         block = Paragraph(escape(text), style)
         _, height = block.wrap(width, HEIGHT)
@@ -85,6 +86,15 @@ class Manual:
         self.paragraph(title, color=ACCENT, bold=True)
         self.pdf.linkURL(url, (LEFT, self.y + 4, LEFT + BODY_WIDTH, y), relative=0)
 
+    def language_link(self, title, destination):
+        y = self.y
+        self.paragraph(title, color=ACCENT, bold=True)
+        self.pdf.linkRect(title, destination, (LEFT, self.y + 4, LEFT + BODY_WIDTH, y), relative=0)
+
+    def bookmark(self, title, key):
+        self.pdf.bookmarkPage(key)
+        self.pdf.addOutlineEntry(title, key)
+
     def start(self, title, label):
         if self.page:
             self.pdf.showPage()
@@ -96,7 +106,8 @@ class Manual:
         c.line(LEFT, 48, WIDTH - LEFT, 48)
         c.setFont("Nazori", 9)
         c.setFillColor(MUTED)
-        c.drawString(LEFT, 30, "AIトレーサー なぞり君  v" + VERSION)
+        product = "AIトレーサー なぞり君" if self.language == "ja" else "AI Tracer Nazori-kun"
+        c.drawString(LEFT, 30, product + "  v" + VERSION)
         c.drawRightString(WIDTH - LEFT, 30, str(self.page))
         self.y = HEIGHT - 45
         self.paragraph(label, color=ACCENT, size=11, leading=15, bold=True)
@@ -110,12 +121,15 @@ class Manual:
 def build():
     m = Manual()
     m.start("AIトレーサー なぞり君", "操作マニュアル  v" + VERSION)
+    m.bookmark("日本語 | 操作マニュアル", "ja")
+    m.language_link("English user manual →", "en")
     m.paragraph("元絵を読む → ペンで線を描く → カラー原稿の色を塗る → 結果を保存する。ブラウザーでその工程を見られます。原稿の画像処理に生成AI・APIキーは不要です。")
     m.link("公開アプリを開く", APP)
+    m.paragraph("画面上部の「日本語 / English」で表示言語を切り替えます。現在の原稿、配色、再生位置を保ったまま切り替えられます。")
     m.section("Windowsでバッチ起動する", "Node.js 22.15以降を入れ、GitHubのソースZIPをすべて展開します。展開先の start_nazori.bat をダブルクリックすると、公式版の確認後にブラウザーとローカルMCPが起動します。更新できないときも手元の版を使えます。終了は起動ウィンドウで Ctrl+C です。")
     m.link("Windows向けZIPをダウンロード", GIT + "/archive/refs/tags/v" + VERSION + ".zip")
     m.section("最初の一枚", "起動時のカラー作例「凧職人」で「トレスする」を押します。白黒の作例は「画像一覧」で「時計職人」を選び、「作業画面で開く」を押します。手持ちの画像は上部の「画像を取り込む」からPNG・JPEG・WebPを選びます。複数枚も読み込めます。")
-    m.screenshot("image-list.jpg", "画像一覧で元絵と作業後を確認。サムネイルを押すと画像プレビューを開きます。", limit=195)
+    m.screenshot("image-list.jpg", "画像一覧で元絵と作業後を確認。サムネイルを押すと画像プレビューを開きます。", limit=180)
     m.section("このマニュアルの内容", "2 原稿とペンタッチ／3 描画の再生と色の調整／4 書き出し／5 塗り直し用PSD／6 作業の再開・API設定・MCP")
 
     m.start("原稿を選んでトレスする", "原稿とペンタッチ")
@@ -132,7 +146,7 @@ def build():
     m.start("画像の用途に合わせて保存する", "書き出し")
     m.paragraph("「画像一覧」でサムネイルを選ぶか、絵の上の「保存…」を押します。画像プレビューで形式と保存サイズを選んで「保存」を押します。")
     m.section("元寸とプレビュー寸法", "作業画面・WebMは原稿の比率を保ち、長辺1,600pxまでで再生します。大きな原稿は、保存サイズで「元寸」か「プレビュー寸法」を選べます。元寸では原本を読み直し、線と色を元の画素から処理します。")
-    m.section("大きな原稿", "元寸保存は1,600万画素以下が対象です。取り込みは3,200万画素、各辺8,192px、1枚24 MBまで。輪郭や色レイヤーが複雑で元寸処理の上限に達した場合は、プレビュー寸法を選びます。")
+    m.section("大きな原稿", "元寸保存は1,600万画素以下が対象です。取り込みは3,200万画素、各辺8,192px、1枚24 MiBまで。輪郭や色レイヤーが複雑で元寸処理の上限に達した場合は、プレビュー寸法を選びます。")
     m.section("PNG と PSD", "PNGは完成した画像の表示や共有に使います。元絵の保存もPNGです。PSDはペン・色別・用紙のレイヤーを分けて保ち、Photoshopなどで編集するときに使います。")
     m.section("SVG と座標JSON", "SVGは拡大やベクター編集用です。色面とペンの輪郭をパスとして保存します。座標JSON（nazori-coordinates/1）は描画の輪郭・再生順・色の割り当てを他のプログラムに渡す形式です。左上が原点で、単位はピクセルです。")
 
@@ -144,7 +158,7 @@ def build():
     m.section("保存寸法を確認する", "ボタンの上に保存寸法が表示されます。元寸に対応する原稿は元寸が優先されます。元寸処理が上限に達したときは、理由を確認し「プレビュー寸法で保存」を押します。")
 
     m.start("作業の再開と外部ツール連携", "プロジェクト・API設定・MCP")
-    m.section("続きから開く", "「プロジェクトを保存」で、原稿・配色・ペン・速度などをまとめます。元寸保存できる原稿は圧縮原本も入ります。上限は85 MBです。「プロジェクトを開く」で再開できます。「同じ設定で原稿を差し替え」で別原稿にもペン設定を使えます。")
+    m.section("続きから開く", "「プロジェクトを保存」で、原稿・配色・ペン・速度などをまとめます。元寸保存できる原稿は圧縮原本も入ります。上限は85 MiBです。「プロジェクトを開く」で再開できます。「同じ設定で原稿を差し替え」で別原稿にもペン設定を使えます。")
     m.section("APIキー・外部サービス", "トレス・色の復元・画像保存はブラウザー内の画像処理で完結します。APIキーや外部AIサービスの契約は不要です。ローカル起動では、作例とマニュアルも同梱ファイルから読み込みます。")
     m.section("MCPから処理する", "Windowsではバッチの起動中、http://127.0.0.1:8000/mcp に接続できます。起動ウィンドウに表示された接続ファイルの token を認証ヘッダー Authorization: Bearer に設定します。トークンは共有せず、入出力は起動ウィンドウが示す専用フォルダーに置きます。")
     m.paragraph('start_nazori.bat --mcp --workspace "<絶対パス>"', size=10, leading=15, bold=True)
@@ -153,7 +167,61 @@ def build():
     m.paragraph("nazori_trace_png の input に専用フォルダー内の相対パスで8ビット・ノンインターレースPNGを渡します。PNG・PSD・SVG・座標JSONは新規サブフォルダーへ保存されます。工程再生と色の編集はブラウザーで行います。")
     m.section("線が拾いにくいとき", "輪郭が見える、線とベタ色がはっきりしたイラストが適しています。淡い線やグラデーションが多い原稿では、線が途切れたり、近い色が一つにまとまったりします。最初は付属作例で違いを確認してください。")
     m.link("GitHubで対応形式と技術報告を読む", GIT)
+    m.section("なぞり君専用の制作スキル", "AIエージェントに手順案内やローカルMCPでのPNG処理を任せるときは、READMEから専用スキルのZIPを入手できます。アプリだけを使う場合は導入不要です。")
+    build_english(m)
     m.finish()
+
+
+def build_english(m):
+    m.language = "en"
+    m.start("AI Tracer Nazori-kun", "USER MANUAL  v" + VERSION)
+    m.bookmark("English | User manual", "en")
+    m.language_link("日本語の操作マニュアル →", "ja")
+    m.paragraph("Import an illustration, watch the pen trace its lines and the brush recover its colors, then save the result. Image processing runs locally in your browser and requires no API key.")
+    m.link("Open the web app", APP)
+    m.paragraph("Choose English from the language menu in the header. You can switch back to 日本語 while keeping your current artwork, palettes, and playback position.")
+    m.section("Run the Windows version", "Install Node.js 22.15 or later and extract the GitHub source ZIP. Double-click start_nazori.bat. The launcher checks for an official update, starts local MCP, and opens the app in your browser. If the update fails, it keeps a working local version. Press Ctrl+C in the launcher window when finished.")
+    m.link("Download the source ZIP", GIT + "/archive/refs/tags/v" + VERSION + ".zip")
+    m.section("Trace your first image", "Start with the color Kite maker example and select Trace. Open Watchmaker from the Image library to try monochrome tracing. To use your own artwork, select Import images and choose one or more PNG, JPEG, or WebP files.")
+    m.screenshot("image-list.jpg", "Image library with originals and results. Select a thumbnail to preview it. The screenshot shows the Japanese interface.", limit=160)
+    m.section("In this manual", "8 Artwork and pen styles | 9 Replay and palettes | 10 Export | 11 Painting-ready PSDs | 12 Projects, API, and MCP")
+
+    m.start("Select and trace your artwork", "ARTWORK AND PEN STYLES")
+    m.section("Color and monochrome artwork", "For color artwork, the pen traces the lines first, then the brush fills in colors recovered from the original. Monochrome artwork produces line art. Once tracing finishes, compare the original and the result side by side.")
+    m.screenshot("workspace-color.jpg", "Kite maker example. Original on the left, trace with recovered colors on the right. The screenshot shows the Japanese interface.", limit=238)
+    m.section("Adjust the ink", "Under Pen style, choose G-pen, Fine pen, Brush pen, or Unstyled outline. Use G-pen strength to change the difference between thin and heavy parts of the stroke. To pick up faint monochrome lines, raise the Darkness threshold under Ink detection and trace again.")
+
+    m.start("Watch the pen and brush", "REPLAY AND PALETTES")
+    m.section("Replay the process", "Select Replay process to start from the beginning. Use Pause and the timeline slider to inspect a step. Drawing speed controls initial tracing. Playback speed controls replay. Save video exports a WebM in browsers that support recording it.")
+    m.section("Read the replay monitor", "The magnified view follows the tip. During tracing, the monitor displays the current coordinates, contour and point counts, and estimated ink width. During coloring, it shows the current swatch, pixel count, and progress for that color and the whole phase. Select Hide monitor to collapse it.")
+    m.screenshot("drawing-replay.jpg", "The center of the zoom view follows the brush tip during coloring. The screenshot shows the Japanese interface.", limit=208)
+    m.section("Change a single color", "Open a swatch under Edit color layers, choose a color, and select Apply. All regions on that layer change together. Select Compare palettes A and B to view both versions. Undo and Redo apply to palette edits.")
+
+    m.start("Choose an export format", "EXPORT")
+    m.paragraph("Select a thumbnail in the Image library or choose Save… above an image in the workspace. In Image preview, choose the File format and Output size, then select Save.")
+    m.section("Original size and preview size", "The workspace and WebM preserve the image's aspect ratio and use a preview with a long edge of at most 1,600 pixels. Original size reprocesses the source pixels using the selected pen and palette. You can also choose Preview size.")
+    m.section("Large artwork", "Imports support up to 32 million pixels, 8,192 pixels per edge, and 24 MiB per file. Original-size exports support up to 16 million pixels. If the contours or color layers exceed the processing limits, select Preview size.")
+    m.section("PNG and PSD", "Use PNG to display, share, or save the original image. Use PSD to keep ink, editable color layers, and paper on separate layers in Photoshop or another compatible editor. For layered color exports, select the trace result or Palette A or B.")
+    m.section("SVG and coordinate JSON", "SVG saves ink outlines and color shapes as vector paths. Coordinate JSON uses the nazori-coordinates/1 format and records contours, replay order, and color assignments for other programs. Coordinates are in pixels with the origin at the top left.")
+
+    m.start("Paint under the ink layer", "PAINTING-READY PSDS")
+    m.paragraph("After tracing, find Save a painting-ready PSD below the comparison. It is also available in Original and line art. Select the button for the kind of editing you want to do.")
+    m.section("Paint from line art", "The PSD opens with locked ink over white paper. An empty 彩色 (Paint) layer sits directly below the ink. To see the recovered colors as a reference, turn on the hidden トレス色 (Traced colors) folder. This mode also works with monochrome artwork.")
+    m.section("Touch up current palette", "Keep the current palette and layer visibility. In the A/B view, choose which palette to export. Add shadows, highlights, or replacement colors on the 加筆 (Touch-up) layer between the ink and the recovered colors.")
+    m.section("Open in CLIP STUDIO PAINT or Photoshop", "Choose File → Open and select your PSD. In CLIP STUDIO PAINT, select 彩色 (Paint) or 加筆 (Touch-up) directly below ペン (Ink). Photoshop reads the initial layer selection from the PSD. Unlock the ink layer if you need to edit the lines.")
+    m.section("Check the output size", "The output dimensions appear above the buttons. Eligible artwork defaults to original size. If original-size processing reaches a limit, read the message and select Save at preview size.")
+
+    m.start("Resume work and connect tools", "PROJECTS, API, AND MCP")
+    m.section("Save or resume a project", "Save project records artwork, palettes, pen and speed settings, and the selected image as JSON. It retains the compressed source when original-size export is available. The limit is 85 MiB. Select Open project to resume, or Artwork actions → Replace with same settings to reuse the current pen settings.")
+    m.section("API keys and external services", "Tracing, color recovery, and image export run inside the browser without an API key or an external AI service. The local build includes the example images and manual.")
+    m.section("Use local MCP", "While the Windows launcher is running, connect to http://127.0.0.1:8000/mcp. Set the Authorization: Bearer header using the token from the connection file reported by the launcher. Keep it private and use the designated workspace for input and output.")
+    m.paragraph('start_nazori.bat --mcp --workspace "<absolute path>"', size=10, leading=15, bold=True)
+    m.paragraph("For stdio on Windows, register the batch command above with your MCP client. To start the server directly on any supported OS, use:")
+    m.paragraph('node mcp.cjs --workspace "<absolute path>"', size=10, leading=15, bold=True)
+    m.paragraph("Pass a workspace-relative path to an 8-bit non-interlaced PNG as input to nazori_trace_png. It saves PNG, PSD, SVG, and coordinate JSON in a new subfolder. Use the browser for replay and palette editing.")
+    m.section("When tracing misses faint lines", "Illustrations with distinct lines and flat colors work best. Faint lines can break and similar colors can merge into one swatch. Try the built-in examples to see the difference.")
+    m.section("Nazori-kun agent skill", "Download the optional skill ZIP from the README for guided exports or local PNG processing through MCP.")
+    m.link("Open the GitHub README and technical reports", GIT)
 
 
 if __name__ == "__main__":
