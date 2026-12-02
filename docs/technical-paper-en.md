@@ -1,6 +1,12 @@
-# AI Tracer Nazori-kun v0.1.9 Technical Report
+# AI Tracer Nazori-kun v0.2.0 Technical Report
 
 December 2, 2026 · FURU
+
+## Curve fitting and verification
+
+The exporter follows each closed boundary, preserving the winding of counters and holes. It resamples by arc length, preserves significant corners and fits curves to the remaining contour. Opaque adjacent fills overlap slightly to avoid rendering seams. The centreline and its radii are simplified together so width handles remain available where the mark changes.
+
+The bundled kite-maker example was exported through the app and rendered at matching artwork coordinates in Chromium and Inkscape at 800%. Hair, the flag line and the goggles illustrate both smooth contours and surviving texture in small color patches. [Actual export comparison](assets/svg-contours-800.png)
 
 ## Editable SVG layers and stroke width
 

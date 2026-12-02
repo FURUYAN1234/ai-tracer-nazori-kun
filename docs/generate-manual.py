@@ -187,6 +187,16 @@ def build():
     m.section("Change width and color", "In Inkscape, select a fitted open stroke in the Lines layer and move a PowerStroke width handle. Edit outline nodes for junctions or broad ink areas. Select a path in Fills to recolor it. Show Lines and Fills together for the finished drawing.")
     m.section("Working in CLIP STUDIO PAINT", "Show only Lines in Inkscape and export a transparent original-size PNG. In CLIP STUDIO PAINT, open it and use Convert Layer to make a vector layer. The width is estimated from the rendered image.")
     m.section("Lettering and local export", "Lettering and balloons stay in the drawing. All tracing runs on your device. Set includeLayeredSvg to true when calling the local MCP tool to receive the additional layered SVG.")
+    m.language = "ja"
+    m.start("同じ輪郭を800％で見比べる", "SVGの拡大表示")
+    m.paragraph("組み込みサンプル「詳細カラー・凧職人」をトレスし、配色Aの可変幅SVGを保存しました。ブラウザーとInkscapeで元絵レイヤーを隠したまま、髪、旗、ゴーグルの同じ座標を拡大しています。")
+    m.screenshot("svg-contours-800.png", "左は従来版、右は修正版。細い反射や色の粒は元画像や配色によって残ります。", limit=388)
+    m.link("拡大比較画像を原寸で開く", GIT + "/blob/main/docs/assets/svg-contours-800.png")
+    m.language = "en"
+    m.start("Compare the same contours at 800%", "SVG ZOOM")
+    m.paragraph("Trace the bundled kite-maker sample, select Palette A and save the variable-width SVG. With the source raster hidden, zoom to inspect the hair, flag line and goggles. The same coordinates were checked in a browser and Inkscape.")
+    m.screenshot("svg-contours-800.png", "Previous export on the left, current export on the right. Small reflections and palette texture can remain.", limit=388)
+    m.link("Open the full-size comparison", GIT + "/blob/main/docs/assets/svg-contours-800.png")
     m.finish()
 
 

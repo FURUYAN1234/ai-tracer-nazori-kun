@@ -1,5 +1,6 @@
 'use strict';
-importScripts('engine.js', 'layered-svg.js', 'psd.js', 'raster-source.js');
+const dependencies = ['contour-fit.js', 'engine.js', 'layered-svg.js', 'psd.js', 'raster-source.js'];
+importScripts(...dependencies.map(file => file + self.location.search));
 
 const engine = self.KomaEngine;
 const raster = self.NazoriRaster;

@@ -1,45 +1,6 @@
 (function (root) {
   'use strict';
 
-  // The same mask-outline and width fitting used for the manga application's SVG export.
-  // Walk the boundary between marked and unmarked pixels. Opposite windings preserve holes.
-  function maskOutline(mask, width, height) {
-    const stride = width + 1;
-    const edges = new Uint8Array(stride * (height + 1));
-    for (let i = 0; i < mask.length; i++) {
-      if (!mask[i]) continue;
-      const x = i % width, y = Math.floor(i / width), v = y * stride + x;
-      if (!y || !mask[i - width]) edges[v] |= 1;
-      if (x + 1 === width || !mask[i + 1]) edges[v + 1] |= 2;
-      if (y + 1 === height || !mask[i + width]) edges[v + stride + 1] |= 4;
-      if (!x || !mask[i - 1]) edges[v + stride] |= 8;
-    }
-    const delta = [1, stride, -1, -stride];
-    const pieces = [];
-    for (let origin = 0; origin < edges.length; origin++) {
-      while (edges[origin]) {
-        let v = origin, direction = 31 - Math.clz32(edges[v] & -edges[v]), distance = 0;
-        pieces.push('M', v % stride, ' ', Math.floor(v / stride));
-        do {
-          edges[v] &= ~(1 << direction);
-          v += delta[direction];
-          distance++;
-          let next = (direction + 1) % 4;
-          if (!(edges[v] & (1 << next))) next = direction;
-          if (!(edges[v] & (1 << next))) next = (direction + 3) % 4;
-          if (v === origin || next !== direction) {
-            pieces.push(direction % 2 ? 'v' : 'h', direction < 2 ? distance : -distance);
-            distance = 0;
-          }
-          direction = next;
-        } while (v !== origin);
-        pieces.push('Z');
-      }
-    }
-    return pieces.join('');
-  }
-
-  // Two-pass thinning only on an isolated component. Preserve connectivity and its endpoints.
   function thin(mask, w, h) {
     const stride = w + 2, skeleton = new Uint8Array(stride * (h + 2));
     for (let y=0;y<h;y++) skeleton.set(mask.subarray(y*w,(y+1)*w),(y+1)*stride+1);
@@ -74,7 +35,7 @@
 
   const decimal = (n) => String(Math.round(n * 100) / 100);
 
-  function pressureStroke(mask, width, height) {
+  function pressureStroke(mask, width, height, engine) {
     const area = mask.reduce((n,v)=>n+Number(!!v),0);
     if (area < 11 || area > 16000 || width*height > 180000) return null;
     const {skeleton, stride, dirs}=thin(mask,width,height);
@@ -134,13 +95,8 @@
       samples.push(sample);
     }
     if (samples.length<3 || impliedArea/area<.72 || impliedArea/area>1.24) return null;
-    let center='M'+decimal(samples[0].x)+' '+decimal(samples[0].y);
-    for (let i=1;i<samples.length;i++) {
-      const a=samples[i-1],b=samples[i],p=samples[Math.max(0,i-2)],n=samples[Math.min(samples.length-1,i+1)];
-      const controls=[a.x+(b.x-p.x)/6,a.y+(b.y-p.y)/6,b.x-(n.x-a.x)/6,b.y-(n.y-a.y)/6,b.x,b.y];
-      center+='C'+controls.map(decimal).join(' ');
-    }
-    return {samples,center,outline:maskOutline(mask,width,height)};
+    const contours = typeof module !== 'undefined' && module.exports ? require('./contour-fit.js') : root.NazoriContours;
+    return {...contours.fitStroke(samples),outline:engine.contourPathData(engine.traceInk({width, height, ink: Uint8Array.from(mask, value => value ? 0 : 255)}, 128))};
   }
 
   // Each visitor receives the reusable queue synchronously. Only accepted regions keep a copy.
@@ -175,7 +131,7 @@
       if (pixels.length < 11 || pixels.length > 16000 || box.w * box.h > 180000) return;
       const local = new Uint8Array(box.w * box.h);
       for (const p of pixels) local[(Math.floor(p / width) - box.y) * box.w + p % width - box.x] = 1;
-      const stroke = pressureStroke(local, box.w, box.h);
+      const stroke = pressureStroke(local, box.w, box.h, engine);
       if (!stroke) return;
       const id = 'width-' + (definitions.length + 1);
       const offsets = stroke.samples.map((point, index, samples) => {

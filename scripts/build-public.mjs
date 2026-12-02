@@ -6,7 +6,7 @@ import { secureHtml, verifyBuiltSecurity } from './web-security.mjs';
 
 export const project = fileURLToPath(new URL('../', import.meta.url));
 export const publicFiles = [
-  'app.js', 'engine.js', 'layered-svg.js', 'psd.js', 'raster-source.js', 'locale.js', 'export-worker.js', 'style.css', 'LICENSE',
+  'app.js', 'contour-fit.js', 'engine.js', 'layered-svg.js', 'psd.js', 'raster-source.js', 'locale.js', 'export-worker.js', 'style.css', 'LICENSE',
   'downloads/nazori-kun-manual.pdf',
   'examples/mono.png', 'examples/color.png',
   'examples/detailed-mono.png', 'examples/detailed-color.png',
@@ -19,7 +19,7 @@ export async function buildPublic(output = join(project, 'dist')) {
   const psdVersion = createHash('sha256').update(psd).digest('hex').slice(0, 12);
   const html = secureHtml(source.replace('{{VERSION}}', config.version)
     .replace('src="psd.js"', `src="psd.js?v=${psdVersion}"`)
-    .replace(/src="(locale|app|layered-svg)\.js"/g, `src="$1.js?v=${config.version}"`))
+    .replace(/src="(locale|app|contour-fit|engine|layered-svg)\.js"/g, `src="$1.js?v=${config.version}"`))
     .replace(/connect-src [^;]+/, "connect-src 'none'");
   verifyBuiltSecurity(html);
   const directories = new Set(publicFiles.map(dirname));

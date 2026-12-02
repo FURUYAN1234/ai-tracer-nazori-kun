@@ -1,6 +1,8 @@
 (() => {
   'use strict';
   const E = window.KomaEngine;
+  const workerUrl = new URL('export-worker.js', document.baseURI);
+  if (document.currentScript?.src) workerUrl.search = new URL(document.currentScript.src).search;
   const raster = window.NazoriRaster;
   const { translate: t, onChange: onLanguageChange } = window.NazoriLocale;
   const $ = id => document.getElementById(id);
@@ -755,7 +757,7 @@
 
   function originalExport(panel, mode, type, paintingPreset) {
     return new Promise((resolve, reject) => {
-      const worker = new Worker('export-worker.js');
+      const worker = new Worker(workerUrl);
       const finish = (callback, value) => {
         clearTimeout(timeout);
         worker.terminate();
