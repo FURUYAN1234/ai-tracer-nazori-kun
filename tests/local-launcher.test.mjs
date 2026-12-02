@@ -38,12 +38,18 @@ test('Windows local server serves the app and runs an authenticated, workspace-s
     assert.ok(session);
     const connected = { ...auth, 'mcp-session-id': session, 'mcp-protocol-version': '2025-11-25' };
     assert.equal((await post({ method: 'notifications/initialized' }, connected)).status, 202);
-    const call = input => post({ id: 2, method: 'tools/call', params: { name: 'nazori_trace_png', arguments: { input } } }, connected);
+    const call = (input, options = {}) => post({ id: 2, method: 'tools/call', params: { name: 'nazori_trace_png', arguments: { input, ...options } } }, connected);
     const rejected = await (await call('../outside.png')).json();
     assert.equal(rejected.result.isError, true);
     const worked = (await (await call('input.png')).json()).result.structuredContent;
     assert.equal(worked.paths.length, 4);
     await Promise.all(worked.paths.map(path => access(join(scratch, path))));
+    const layered = (await (await call('input.png', { includeLayeredSvg: true })).json()).result.structuredContent;
+    assert.equal(layered.paths.length, 5);
+    const artifact = layered.paths.find(file => file.endsWith('/trace-layers.svg'));
+    const svg = await readFile(join(scratch, artifact), 'utf8');
+    assert.match(svg, /id="source" inkscape:groupmode="layer"/);
+    assert.match(svg, /id="lines" inkscape:groupmode="layer"/);
     assert.equal((await fetch(endpoint, { method: 'DELETE', headers: connected })).status, 204);
     assert.equal((await post({ id: 3, method: 'tools/list' }, connected)).status, 404);
   } finally {

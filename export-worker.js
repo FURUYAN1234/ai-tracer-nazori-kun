@@ -1,5 +1,5 @@
 'use strict';
-importScripts('engine.js', 'psd.js', 'raster-source.js');
+importScripts('engine.js', 'layered-svg.js', 'psd.js', 'raster-source.js');
 
 const engine = self.KomaEngine;
 const raster = self.NazoriRaster;
@@ -39,6 +39,18 @@ self.onmessage = async ({ data: { file, originalWidth, originalHeight, panel, ro
           .map(({ points, length }) => ({ closed: true, length, points })),
         marks: edits.markers, sourceRoles: panel.sourceRoles, colorGroups: roles, separators: edits.barriers };
       blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+    } else if (type === 'layered-svg') {
+      let colors = [];
+      if (mode !== 'ink') {
+        const layout = engine.segment(image, threshold, edits.barriers, limits.regions);
+        const assignments = engine.resolveColors(layout, edits.markers, panel.sourceRoles);
+        colors = engine.makeLayers(styled, layout, assignments,
+          roles.map(role => ({ ...role, hex: role[mode] })), limits.layerBytes);
+      }
+      const png = await self.NazoriSvg.pngBlobDataUrl(await surface.convertToBlob({ type: 'image/png' }));
+      const xml = self.NazoriSvg.makeLayeredSvg(engine, pen === 'original' ? image : styled,
+        pen === 'original' ? threshold : 192, colors, png, mode !== 'ink', limits.edges);
+      blob = new Blob([xml], { type: 'image/svg+xml' });
     } else if (type === 'svg' && mode === 'ink') {
       const paths = pen === 'original' ? contours : engine.traceInk(styled, 192, limits.edges);
       blob = new Blob([engine.makeSvg(shape, paths, [])], { type: 'image/svg+xml' });

@@ -5,6 +5,7 @@ const readline = require('node:readline');
 const E = require('./engine.js');
 const PNG = require('./png.cjs');
 const PSD = require('./psd.js');
+const { makeLayeredSvg } = require('./layered-svg.js');
 const { version } = require('./package.json');
 
 const versions = new Set(['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']);
@@ -19,6 +20,7 @@ const tool = {
       pen: { type: 'string', enum: ['g', 'fine', 'brush', 'original'], default: 'g' },
       strength: { type: 'integer', minimum: 0, maximum: 100, default: 100 },
       threshold: { type: 'integer', minimum: 32, maximum: 248, default: 180 },
+      includeLayeredSvg: { type: 'boolean', default: false, description: 'Also write an editable SVG with vector lines, color fills for color sources and an embedded hidden original raster.' },
     },
     required: ['input'],
     additionalProperties: false,
@@ -26,10 +28,10 @@ const tool = {
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
 };
 
-function trace(workspace, { input, pen = 'g', strength = 100, threshold = 180, ...other }) {
+function trace(workspace, { input, pen = 'g', strength = 100, threshold = 180, includeLayeredSvg = false, ...other }) {
   if (typeof input !== 'string' || !input || path.isAbsolute(input) || path.extname(input).toLowerCase() !== '.png'
       || !tool.inputSchema.properties.pen.enum.includes(pen) || !Number.isInteger(strength) || strength < 0 || strength > 100
-      || !Number.isInteger(threshold) || threshold < 32 || threshold > 248 || Object.keys(other).length)
+      || !Number.isInteger(threshold) || threshold < 32 || threshold > 248 || typeof includeLayeredSvg !== 'boolean' || Object.keys(other).length)
     throw new Error('Specify a relative PNG path and valid pen settings.');
   const candidate = path.resolve(workspace, input);
   function inside(target) {
@@ -61,7 +63,6 @@ function trace(workspace, { input, pen = 'g', strength = 100, threshold = 180, .
     Object.keys(palette).filter(hex => hex !== '#ffffff').map(hex => ({ id: hex, name: '原稿色 ' + hex, hex })));
   const inkContours = pen === 'original' ? contours : E.traceInk(outputInk, 192);
   const svg = E.makeSvg(image, inkContours, layers);
-  const folder = fs.mkdtempSync(path.join(workspace, 'nazori-'));
   const artifacts = [
     ['trace.png', PNG.encode(width, height, final)],
     ['trace.psd', Buffer.concat(PSD(image, layers, final))],
@@ -69,6 +70,12 @@ function trace(workspace, { input, pen = 'g', strength = 100, threshold = 180, .
     ['coordinates.json', JSON.stringify({ format: 'nazori-coordinates/1', width, height, units: 'px', origin: 'top-left',
       pen, strength, inkContours, replayContours: [...contours].sort((a, b) => b.length - a.length), sourceRoles, palette })],
   ];
+  if (includeLayeredSvg) {
+    const sourcePng = 'data:image/png;base64,' + PNG.encode(width, height, rgba).toString('base64');
+    artifacts.push(['trace-layers.svg', makeLayeredSvg(E, pen === 'original' ? image : outputInk,
+      pen === 'original' ? threshold : 192, layers, sourcePng, image.isColor)]);
+  }
+  const folder = fs.mkdtempSync(path.join(workspace, 'nazori-'));
   for (const [name, content] of artifacts) fs.writeFileSync(path.join(folder, name), content, { flag: 'wx' });
   return { width, height, source: image.isColor ? 'color' : 'monochrome', colorLayers: layers.length - 2,
     paths: artifacts.map(([name]) => path.relative(workspace, path.join(folder, name)).split(path.sep).join('/')) };

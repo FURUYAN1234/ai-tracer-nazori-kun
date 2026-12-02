@@ -9,12 +9,17 @@ Use the [web app](https://furuyan1234.github.io/ai-tracer-nazori-kun/) for inter
 
 ## Choose the output
 
+- For editable lines or fills, offer the two SVG choices. Standard SVG contains the traced paths. Layered SVG from line art contains vector lines and a hidden original raster. Palette A or B also includes vector fills between them. Name the layers in the order the editor will show them. Leave lettering and balloons in the illustration.
+- Verify width editing on an isolated stroke in Inkscape. Intersections and broad ink shapes use outline nodes. A flattened source supplies an estimate of the visible width.
+
 - Use the browser for PNG, JPEG, or WebP input, pen and palette editing, playback, painting-ready PSDs, and original-size processing. Trace the image and compare the result with the original before exporting.
 - For color corrections on a new layer, use **Touch up current palette / 今の配色に加筆**. To paint below the locked ink on white paper, use **Paint from line art / 線画から塗る**. In CLIP STUDIO PAINT, select the empty working layer directly below the ink. The color folder can be shown for reference.
 - Use SVG for editable paths, coordinate JSON for geometry and replay order, project JSON to reopen the whole project, and WebM for playback in a supported browser. Coordinate JSON cannot reopen a project.
 - The browser preview has a maximum 1,600 px long edge. For larger artwork, select **Original size / 元寸** when offered. If the original exceeds the 16 million pixel limit or the contour or color complexity limit, use **Preview size / プレビュー寸法** and state the dimensions delivered.
 
 ## Use local MCP for a PNG
+
+When layered SVG is requested, set `includeLayeredSvg: true`. Check the additional `trace-layers.svg` alongside the existing `trace.svg`.
 
 1. Confirm the requested source file and the designated workspace. Use an existing authorized session if available. For a new local stdio session, configure the MCP client to run `node mcp.cjs --workspace "<absolute workspace path>"` from the extracted app. The Windows launcher also shows an authenticated loopback HTTP endpoint and the connection file. Keep its bearer token local.
 2. Inspect the exposed tool schema, then call `nazori_trace_png` with a workspace-relative `input` path. Use an 8-bit non-interlaced PNG with each side at most 1,600 px. The pen values are `g`, `fine`, `brush`, and `original`. Defaults are `g`, strength `100`, and threshold `180`. Adjust the threshold based on visible lines in a monochrome source.

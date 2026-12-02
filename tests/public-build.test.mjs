@@ -28,7 +28,7 @@ test('the public build is versioned, cannot request remote data, and contains on
     assert.match(html, /type="submit">適用<\/button>/);
     const optionValues = id => [...html.match(new RegExp('<select id="' + id + '">([\\s\\S]*?)<\\/select>'))[1]
       .matchAll(/<option value="([^"]+)"/g)].map(option => option[1]);
-    assert.deepEqual(optionValues('export-type'), ['png', 'psd', 'svg', 'json']);
+    assert.deepEqual(optionValues('export-type'), ['png', 'psd', 'svg', 'layered-svg', 'json']);
     assert.doesNotMatch(html, /id="png-content"|id="jump-export"|id="panel-strip"/);
     assert.doesNotMatch(html, /<select id="active-panel"/);
     assert.match(html, /<header class="topbar">[\s\S]*?class="brand"[\s\S]*?<button id="import"[^>]*>画像を取り込む<\/button>\s*<div class="toolbar">\s*<small id="project-saves"/);
@@ -40,7 +40,7 @@ test('the public build is versioned, cannot request remote data, and contains on
     assert.match(html, /id="export-size"/);
     assert.match(html, /worker-src 'self'/);
     assert.deepEqual((await readdir(output)).sort(), [
-      '.nojekyll', 'LICENSE', 'app.js', 'downloads', 'engine.js', 'examples', 'export-worker.js', 'index.html', 'locale.js', 'psd.js', 'raster-source.js', 'style.css',
+      '.nojekyll', 'LICENSE', 'app.js', 'downloads', 'engine.js', 'examples', 'export-worker.js', 'index.html', 'layered-svg.js', 'locale.js', 'psd.js', 'raster-source.js', 'style.css',
     ]);
     assert.match(html, /href="downloads\/nazori-kun-manual\.pdf"[^>]*>操作マニュアル/);
     const manual = await readFile(join(output, 'downloads', 'nazori-kun-manual.pdf'));

@@ -1,6 +1,8 @@
 (() => {
   'use strict';
   const english = {
+    'SVG（標準）': 'SVG (standard)',
+    'SVG（レイヤー付き）': 'SVG (layered)',
     'AIトレーサー なぞり君': 'AI Tracer Nazori-kun',
     '画像を取り込む': 'Import images',
     '原稿・配色・ペン設定を保存して、続きから開けます。': 'Save images, palettes, and pen settings to resume later.',

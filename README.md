@@ -1,7 +1,7 @@
 # AI Tracer Nazori-kun / AIトレーサー なぞり君
 
 [![Open the web app / Webアプリを開く](docs/assets/button-open.png)](https://furuyan1234.github.io/ai-tracer-nazori-kun/)
-<a href="https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.1.8.zip"><img src="docs/assets/button-download-zip.png" alt="Download the v0.1.8 source ZIP / v0.1.8のソースZIPをダウンロード" width="232" height="53"></a>
+<a href="https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.1.9.zip"><img src="docs/assets/button-download-zip.png" alt="Download the v0.1.9 source ZIP / v0.1.9のソースZIPをダウンロード" width="232" height="53"></a>
 [![Download the bilingual manual PDF / 日英操作マニュアルPDFをダウンロード](docs/assets/button-manual.png)](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/releases/latest/download/nazori-kun-manual.pdf)
 [![Download the Nazori-kun skill ZIP / なぞり君専用スキルをダウンロード](https://img.shields.io/badge/ZIP-Nazori--kun%20Skill%20%2F%20専用スキル-804376?style=for-the-badge)](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/releases/latest/download/nazori-kun-skill.zip)
 [![Read the illustrated note guide / noteの画像付き解説を読む](https://img.shields.io/badge/note-Illustrated%20Guide%20%2F%20画像付き解説-804376?style=for-the-badge)](https://note.com/happy_duck780/n/n75301de9493a)
@@ -17,7 +17,7 @@ The browser runs the entire drawing pipeline locally with explicit algorithms an
 ### Windows launcher / Windowsのバッチ起動
 
 1. Install [Node.js](https://nodejs.org/) 22.15 or later. / [Node.js](https://nodejs.org/) 22.15以降をインストールします。
-2. [Download the v0.1.8 source ZIP / v0.1.8のソースZIPをダウンロード](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.1.8.zip) and choose **Extract All**. / ZIPを保存して右クリックし、 **すべて展開** を選びます。
+2. [Download the v0.1.9 source ZIP / v0.1.9のソースZIPをダウンロード](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.1.9.zip) and choose **Extract All**. / ZIPを保存して右クリックし、 **すべて展開** を選びます。
 3. Double-click `start_nazori.bat` in the extracted folder. The launcher checks the official GitHub release, verifies updated files, and opens the app at `http://127.0.0.1:8000/`. It also starts a local MCP endpoint. / 展開先の `start_nazori.bat` をダブルクリックします。公式GitHubの最新版を確認し、更新ファイルを検証してからブラウザーで `http://127.0.0.1:8000/` を開きます。同時にローカルMCPの接続先が立ち上がります。
 4. Keep the console open while using the local app. Press Ctrl+C there to stop. If an update fails, the launcher uses a working version. / 使用中は起動ウィンドウを開いたままにします。終了はそのウィンドウでCtrl+Cです。更新に失敗した場合は、起動できる版を使います。
 
@@ -65,6 +65,7 @@ Open a thumbnail from **画像一覧**, or use **保存…** above an image in t
 | PNG | Share the selected image, or save the original as PNG. / 選んだ絵を表示・共有したいとき。元絵の保存にも使います。 |
 | PSD | Edit ink, individual color layers, and paper in Photoshop or a compatible editor. Layer visibility is preserved. / Photoshopなどでペン線・色別レイヤー・用紙を編集したいとき。色レイヤーの表示状態も保持します。 |
 | SVG | Scale the result or edit the shapes in a vector editor. Color areas and ink outlines are saved as vector paths. / 絵を拡大したいときや、ベクター編集ソフトで色面・線の輪郭を調整したいとき。 |
+| SVG (layered) / SVG（レイヤー付き） | Save editable vector lines above vector fills and an initially hidden copy of the original raster. The line-art view exports lines and the original only. / 配色A/Bから保存すると上から「線・塗り・元絵」、線画から保存すると「線・元絵」になります。 |
 | Coordinate JSON / 座標JSON | Send outlines, replay order and color assignments to another program. The schema is nazori-coordinates/1; pixel coordinates start in the top left. / 自作の再生ツールや変換スクリプトに輪郭・再生順・色の割り当てを渡したいとき。左上が原点で、単位はピクセルです。 |
 
 ![PSD export selected in the image preview / 画像プレビューでPSDを選んだ保存画面](docs/assets/export-psd.jpg)
@@ -74,6 +75,22 @@ Open a thumbnail from **画像一覧**, or use **保存…** above an image in t
 Choose **English** or **日本語** in the header. The current artwork, palette, and replay position carry over when you switch, and the browser remembers your choice. / 画面上部の **日本語 / English** で表示を切り替えます。作業中の原稿、配色、再生位置は引き継がれ、選んだ言語はブラウザーに保存されます。
 
 Open **User manual PDF / 操作マニュアル PDF** in the header. One file includes the Japanese and English instructions, with links to jump between languages. It covers installation, tracing, export formats, project recovery, and local MCP setup. / 画面上部の **操作マニュアル PDF** から、日英両方の操作手順を収めたPDFを開けます。文書内のリンクで言語を移動でき、起動、トレス、保存形式、作業の再開、ローカルMCPの接続を確認できます。
+
+### Choose a standard or layered SVG / 2種類のSVGの選び方
+
+**筆圧のような強弱を編集できるベクター線**。Gペンで描いたような入り抜きはPNGに見えている線幅から推定します。Inkscapeでは、中心線が取れた一本を移動し、途中の点を動かして曲げ、幅ハンドルでその位置だけ太くできます。ペンタブで描いたときの筆圧値は復元できません。
+
+**Editable variable-width vector lines.** Visible tapers supply the width estimates. In Inkscape you can move a fitted stroke, bend its centerline and adjust the width at one point. The file contains the estimated widths. Original tablet pressure readings are unavailable.
+
+トレス結果の「配色 Aを保存」、または「元絵と線画」の「線画を保存」を開き、保存形式を選びます。「SVG（標準）」は元絵を埋め込まず、仕上がりの色面と線の輪郭を保存します。「SVG（レイヤー付き）」を選ぶと、保存ボタンの下に、選んだ画像のレイヤー名と順番が表示されます。線と塗りを同時に表示すれば完成図になり、どちらかを隠せば片方だけ編集できます。元絵は初期状態では非表示です。元絵を見るときは上のベクターレイヤーを隠してください。
+
+In the image preview, choose **SVG (standard)** for the existing paths or **SVG (layered)** to keep vector lines, vector fills (palette A or B), and the original raster in one file. The save panel lists the layers from top to bottom. Toggle the vector layers to work on an individual part. Hide them and show the raster to inspect the input pixels. The embedded original increases file size.
+
+Inkscapeでは、細長く枝分かれのない線はパスエフェクトの幅ハンドルで途中の太さを変えられます。交差線やベタ面は輪郭のノードを編集します。線幅は画像からの推定値です。フキダシ、文字、看板も元絵の一部として残ります。変換は端末内で完結します。
+
+Inkscape can change the local width of fitted strokes using its PowerStroke handles. Intersections and filled shapes retain editable outlines. The width estimate comes from the image. Balloons, text and signs remain part of the drawing. For local MCP, set `includeLayeredSvg: true` to receive `trace-layers.svg` alongside the standard exports.
+
+ローカルMCPでも `includeLayeredSvg: true` を指定すると、従来の出力と合わせて `trace-layers.svg` を受け取れます。
 
 ### Optional agent skill / AIエージェント用スキル
 

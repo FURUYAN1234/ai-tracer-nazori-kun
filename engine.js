@@ -485,26 +485,31 @@
     };
   }
 
-  function makeSvg({ width, height }, contours, layers, edgeLimit = Infinity) {
-    function paths(shapes) {
-      return shapes.map(({ points }) => 'M' + points.map(([x, y]) => x + ' ' + y).join('L') + 'Z').join('');
-    }
-    const parts = layers.filter(layer => layer.hex).map((layer, i) => {
+  function contourPathData(shapes) {
+    return shapes.map(({ points }) => 'M' + points.map(([x, y]) => x + ' ' + y).join('L') + 'Z').join('');
+  }
+
+  function svgColorPaths(layers, edgeLimit) {
+    return layers.filter(layer => layer.hex).map((layer, i) => {
       const ink = new Uint8Array(layer.width * layer.height);
       for (let j = 0; j < ink.length; j++) ink[j] = 255 - layer.pixels[j * 4 + 3];
       const boundaries = traceInk({ width: layer.width, height: layer.height, ink }, 128, edgeLimit);
       edgeLimit -= boundaries.reduce((total, contour) => total + contour.length, 0);
       const visibility = layer.hidden ? ' display="none"' : '';
-      return '<path id="color-' + (i + 1) + '" fill="' + layer.hex + '" d="' + paths(boundaries)
+      return '<path id="color-' + (i + 1) + '" fill="' + layer.hex + '" d="' + contourPathData(boundaries)
         + '" transform="translate(' + layer.left + ' ' + layer.top + ')"' + visibility + '/>';
-    });
+    }).join('');
+  }
+
+  function makeSvg({ width, height }, contours, layers, edgeLimit = Infinity) {
+    const colors = svgColorPaths(layers, edgeLimit);
     return '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height
-      + '" viewBox="0 0 ' + width + ' ' + height + '"><g id="colors" fill-rule="nonzero">' + parts.join('')
-      + '</g><path id="pen" fill="black" fill-rule="nonzero" d="' + paths(contours) + '"/></svg>';
+      + '" viewBox="0 0 ' + width + ' ' + height + '"><g id="colors" fill-rule="nonzero">' + colors
+      + '</g><path id="pen" fill="black" fill-rule="nonzero" d="' + contourPathData(contours) + '"/></svg>';
   }
 
   const engine = { segment, regionAt, resolveColors, paint, traceInk, rebuildInk, inkTimeline, traceWeight, inkCrossSection, stylizeInk,
-    inspectRaster, sampleColors, swatchHex, makeLayers, makePaintingPsd, makeSvg };
+    inspectRaster, sampleColors, swatchHex, makeLayers, makePaintingPsd, makeSvg, contourPathData, svgColorPaths };
   if (typeof module !== 'undefined' && module.exports) module.exports = engine;
   else root.KomaEngine = engine;
 })(globalThis);

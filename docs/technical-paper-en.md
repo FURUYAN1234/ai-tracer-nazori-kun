@@ -1,6 +1,14 @@
-# AI Tracer Nazori-kun v0.1.8 Technical Report
+# AI Tracer Nazori-kun v0.1.9 Technical Report
 
-November 29, 2026 · FURU
+December 2, 2026 · FURU
+
+## Editable SVG layers and stroke width
+
+Palette export stacks the original raster, vector fills and vector lines from bottom to top. The line-art view includes the original and the lines. The original is initially hidden. Width estimates come from the traced pixels. No pen input history is required.
+
+The exporter thins connected ink components and checks endpoints and junctions. For a simple open stroke it samples the width perpendicular to the fitted centreline and checks the area against the traced silhouette. The SVG stores both the standard outline and an Inkscape PowerStroke with editable widths. Rings, branches and broad shapes retain the traced outer and inner contours.
+
+The built-in 1122 × 1402 color example was saved from the in-app browser and reopened in Inkscape 1.2.2. The standard and layered exports had identical rendered pixels. The palette file had 34 fill paths and 129 width-editable strokes. Recoloring a fill and changing a width control each changed the expected part of the rendered image. For an editable centreline in CLIP STUDIO PAINT, export the visible ink alone as a transparent original-size PNG, then use Convert Layer to create a vector layer.
 
 ## Abstract
 

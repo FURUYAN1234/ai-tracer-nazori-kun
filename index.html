@@ -6,6 +6,7 @@
   <title>AIトレーサー なぞり君</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="engine.js"></script>
+  <script defer src="layered-svg.js"></script>
   <script defer src="psd.js"></script>
   <script defer src="raster-source.js"></script>
   <script defer src="locale.js"></script>
@@ -151,7 +152,8 @@
                 <select id="export-type">
                   <option value="png">PNG</option>
                   <option value="psd">PSD</option>
-                  <option value="svg">SVG</option>
+                  <option value="svg">SVG（標準）</option>
+                  <option value="layered-svg">SVG（レイヤー付き）</option>
                   <option value="json">座標JSON</option>
                 </select>
               </div>

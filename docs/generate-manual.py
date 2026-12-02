@@ -130,7 +130,7 @@ def build():
     m.link("Windows向けZIPをダウンロード", GIT + "/archive/refs/tags/v" + VERSION + ".zip")
     m.section("最初の一枚", "起動時のカラー作例「凧職人」で「トレスする」を押します。白黒の作例は「画像一覧」で「時計職人」を選び、「作業画面で開く」を押します。手持ちの画像は上部の「画像を取り込む」からPNG・JPEG・WebPを選びます。複数枚も読み込めます。")
     m.screenshot("image-list.jpg", "画像一覧で元絵と作業後を確認。サムネイルを押すと画像プレビューを開きます。", limit=180)
-    m.section("このマニュアルの内容", "2 原稿とペンタッチ／3 描画の再生と色の調整／4 書き出し／5 塗り直し用PSD／6 作業の再開・API設定・MCP")
+    m.section("このマニュアルの内容", "2 原稿とペンタッチ／3 描画の再生と色の調整／4 書き出し／5 塗り直し用PSD／6 作業の再開・API設定・MCP／13 編集用SVG")
 
     m.start("原稿を選んでトレスする", "原稿とペンタッチ")
     m.section("カラー原稿と白黒原稿", "カラー原稿では、ペン入れの後に筆へ切り替わり、元絵から拾った色を塗ります。白黒原稿は線画まで進みます。処理が終わると、元絵と作業後の絵が横に並びます。")
@@ -169,6 +169,24 @@ def build():
     m.link("GitHubで対応形式と技術報告を読む", GIT)
     m.section("なぞり君専用の制作スキル", "AIエージェントに手順案内やローカルMCPでのPNG処理を任せるときは、READMEから専用スキルのZIPを入手できます。アプリだけを使う場合は導入不要です。")
     build_english(m)
+    m.language = "ja"
+    m.start("絵をレイヤーに分けてSVGで保存する", "編集用SVG")
+    m.bookmark("日本語 | 編集用SVG", "svg-ja")
+    m.paragraph("Gペンの入り抜きのような太細を、画像に見えている線から推定します。中心線が取れた一本は、Inkscapeで移動したり途中を曲げたりできます。")
+    m.section("通常のSVGを使う", "トレス結果か線画の「保存」を開き、保存形式で「SVG（標準）」を選びます。線画は輪郭だけ、配色A/Bは選んだ色面と線の輪郭を保存します。単一の絵として使う場合はこちらを選べます。")
+    m.section("線と色を別々に編集する", "「SVG（レイヤー付き）」を選ぶと、保存前にレイヤー名が表示されます。配色では上から「線」「塗り」「元絵」の3層、線画では「線」「元絵」の2層です。元絵は入力画像を埋め込んだラスターです。初期状態では非表示なので、元絵を見比べるときは上の層を隠して元絵を表示します。")
+    m.section("線幅と色を変える", "Inkscapeで「線」の細長い1本を選び、パスエフェクトの幅ハンドルを動かすと、その位置の太さを変えられます。交差した線や黒い面は外周のノードを動かします。「塗り」では変えたい色のパスを選びます。完成絵は「線」と「塗り」を同時に表示します。")
+    m.section("クリスタで線を編集する", "Inkscapeで「線」だけを表示して原寸の透明PNGを保存します。クリスタで開き、「レイヤーの変換」でベクターレイヤーを選びます。画像の形から線幅を推定する工程です。")
+    m.section("原画に文字があるとき", "なぞり君では、文字やフキダシも絵の一部としてトレスします。外部APIを呼ばず、元の画像データを端末内で扱います。ローカルMCPでレイヤー付きを追加するには includeLayeredSvg を true にします。")
+    m.language = "en"
+    m.start("Saving editable SVG layers", "LAYERED SVG")
+    m.bookmark("English | Layered SVG", "svg-en")
+    m.paragraph("Visible tapers supply the width estimates. A fitted line can be moved as a whole or bent at a centreline node in Inkscape.")
+    m.section("Standard SVG", "Open a traced result or line-art preview and select SVG (standard). Line art exports the ink outlines. A palette exports its selected fills and ink together.")
+    m.section("Edit the parts separately", "Select SVG (layered). The save panel lists the layers before download. A palette includes Lines, Fills and Original from top to bottom. Line art includes Lines and Original. The embedded raster is initially hidden. Hide the vector layers and show the original to compare it with your edits.")
+    m.section("Change width and color", "In Inkscape, select a fitted open stroke in the Lines layer and move a PowerStroke width handle. Edit outline nodes for junctions or broad ink areas. Select a path in Fills to recolor it. Show Lines and Fills together for the finished drawing.")
+    m.section("Working in CLIP STUDIO PAINT", "Show only Lines in Inkscape and export a transparent original-size PNG. In CLIP STUDIO PAINT, open it and use Convert Layer to make a vector layer. The width is estimated from the rendered image.")
+    m.section("Lettering and local export", "Lettering and balloons stay in the drawing. All tracing runs on your device. Set includeLayeredSvg to true when calling the local MCP tool to receive the additional layered SVG.")
     m.finish()
 
 
@@ -184,7 +202,7 @@ def build_english(m):
     m.link("Download the source ZIP", GIT + "/archive/refs/tags/v" + VERSION + ".zip")
     m.section("Trace your first image", "Start with the color Kite maker example and select Trace. Open Watchmaker from the Image library to try monochrome tracing. To use your own artwork, select Import images and choose one or more PNG, JPEG, or WebP files.")
     m.screenshot("image-list.jpg", "Image library with originals and results. Select a thumbnail to preview it. The screenshot shows the Japanese interface.", limit=160)
-    m.section("In this manual", "8 Artwork and pen styles | 9 Replay and palettes | 10 Export | 11 Painting-ready PSDs | 12 Projects, API, and MCP")
+    m.section("In this manual", "8 Artwork and pen styles | 9 Replay and palettes | 10 Export | 11 Painting-ready PSDs | 12 Projects, API, and MCP | 14 Layered SVG")
 
     m.start("Select and trace your artwork", "ARTWORK AND PEN STYLES")
     m.section("Color and monochrome artwork", "For color artwork, the pen traces the lines first, then the brush fills in colors recovered from the original. Monochrome artwork produces line art. Once tracing finishes, compare the original and the result side by side.")
