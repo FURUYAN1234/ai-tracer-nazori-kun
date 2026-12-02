@@ -486,18 +486,73 @@
   }
 
   function contourPathData(shapes) {
-    return shapes.map(({ points }) => 'M' + points.map(([x, y]) => x + ' ' + y).join('L') + 'Z').join('');
+    const fitter = typeof module !== 'undefined' && module.exports ? require('./contour-fit.js') : root.NazoriContours;
+    return shapes.map(({points}) => fitter.fitContour(points)).join('');
   }
 
   function svgColorPaths(layers, edgeLimit) {
-    return layers.filter(layer => layer.hex).map((layer, i) => {
-      const ink = new Uint8Array(layer.width * layer.height);
-      for (let j = 0; j < ink.length; j++) ink[j] = 255 - layer.pixels[j * 4 + 3];
-      const boundaries = traceInk({ width: layer.width, height: layer.height, ink }, 128, edgeLimit);
-      edgeLimit -= boundaries.reduce((total, contour) => total + contour.length, 0);
-      const visibility = layer.hidden ? ' display="none"' : '';
-      return '<path id="color-' + (i + 1) + '" fill="' + layer.hex + '" d="' + contourPathData(boundaries)
-        + '" transform="translate(' + layer.left + ' ' + layer.top + ')"' + visibility + '/>';
+    const colors=layers.filter(layer=>layer.hex);
+    if(!colors.length)return '';
+    const pen=layers.find(layer=>layer.name==='Pen');
+    const width=pen?.width ?? Math.max(...colors.map(l=>l.left+l.width));
+    const height=pen?.height ?? Math.max(...colors.map(l=>l.top+l.height));
+    const Index=colors.length<65535?Uint16Array:Uint32Array;
+    let labels=new Index(width*height);
+    for(let i=0;i<colors.length;i++){
+      const layer=colors[i];
+      for(let y=0;y<layer.height;y++)for(let x=0;x<layer.width;x++){
+        if(layer.pixels[4*(y*layer.width+x)+3]>=128)labels[(y+layer.top)*width+x+layer.left]=i+1;
+      }
+    }
+    const tones=[[0,0,0],...colors.map(layer=>rgb(layer.hex))];
+    const votes=new Uint8Array(colors.length+1),used=new Index(9);
+    // Palette quantisation often leaves a one-pixel intermediate colour on an ink edge.
+    // Reassign unsupported dots before fitting the adjoining colour shapes. High-contrast isolated marks survive.
+    for(let pass=0;pass<2;pass++){
+      const next=labels.slice();
+      for(let y=1;y+1<height;y++)for(let x=1;x+1<width;x++){
+        const p=y*width+x,id=labels[p],nearInk=pen?.pixels[4*p+3]>80;
+        if((!id&&!nearInk)||(id&&colors[id-1].hidden))continue;
+        if(id&&labels[p-1]===id&&labels[p+1]===id&&labels[p-width]===id&&labels[p+width]===id)continue;
+        let count=0;
+        for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+          const j=labels[p+dy*width+dx];
+          if(!j||colors[j-1].hidden)continue;
+          if(!votes[j])used[count++]=j;
+          votes[j]++;
+        }
+        let best=id;
+        for(let i=0;i<count;i++)if(votes[used[i]]>votes[best])best=used[i];
+        if(best&&best!==id){
+          const contrast=Math.max(...tones[id].map((v,k)=>Math.abs(v-tones[best][k])));
+          if(!id || (votes[id]<=2 && votes[best]>=3 && (nearInk||contrast<140||count>=3)) ||
+              (votes[id]===3 && votes[best]>=6 && contrast<65)) next[p]=best;
+        }
+        for(let i=0;i<count;i++)votes[used[i]]=0;
+      }
+      labels=next;
+    }
+    return colors.map((layer,index)=>{
+      const id=index+1,pad=4;
+      const left=Math.max(0,layer.left-pad),top=Math.max(0,layer.top-pad);
+      const right=Math.min(width,layer.left+layer.width+pad),bottom=Math.min(height,layer.top+layer.height+pad);
+      const w=Math.max(0,right-left),h=Math.max(0,bottom-top);
+      const coverage=new Uint8Array(w*h).fill(255);
+      for(let y=top;y<bottom;y++)for(let x=left;x<right;x++){
+        const p=y*width+x;if(labels[p]!==id)continue;
+        coverage[(y-top)*w+x-left]=0;
+        if(layer.hidden||(x&&x+1<width&&y&&y+1<height&&labels[p-1]===id&&labels[p+1]===id&&labels[p-width]===id&&labels[p+width]===id))continue;
+        // A narrow underlap on the lower colour closes anti-alias seams. Never extend into clear paper.
+        for(let yy=Math.max(top,y-2);yy<=Math.min(bottom-1,y+2);yy++)for(let xx=Math.max(left,x-2);xx<=Math.min(right-1,x+2);xx++){
+          if((xx-x)**2+(yy-y)**2>5)continue;
+          const q=yy*width+xx,owner=labels[q];
+          if((owner>id&&!colors[owner-1].hidden)||(!owner&&pen?.pixels[q*4+3]>80))coverage[(yy-top)*w+xx-left]=0;
+        }
+      }
+      const boundaries=traceInk({width:w,height:h,ink:coverage},128,edgeLimit);
+      edgeLimit-=boundaries.reduce((sum,ring)=>sum+ring.length,0);
+      const visibility=layer.hidden?' display="none"':'';
+      return '<path id="color-'+id+'" fill="'+layer.hex+'" d="'+contourPathData(boundaries)+'" transform="translate('+left+' '+top+')"'+visibility+'/>';
     }).join('');
   }
 
