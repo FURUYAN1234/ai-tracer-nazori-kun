@@ -17,7 +17,7 @@ test('a colour SVG keeps both tapered width handles and the ordinary silhouette;
     if (x < 139 || x > 150 || y < 15 || y > 26) ink[y * width + x] = 0;
   }
   const source = 'data:image/png;base64,' + png.encode(width, height, new Uint8Array(width * height * 4)).toString('base64');
-  const layers = [{ hex: '#cc8899', left: 0, top: 0, width: 1, height: 1, pixels: [204,136,153,255], hidden: true }];
+  const layers = [{ label: '赤 & "白"\u0000', hex: '#cc8899', left: 0, top: 0, width: 1, height: 1, pixels: [204,136,153,255], hidden: true }];
   const image = { width, height, ink };
   const xml = svgExport.makeLayeredSvg(engine, image, 128, layers, source, true);
   assert.match(xml, /id="width-1" effect="powerstroke"/);
@@ -27,6 +27,7 @@ test('a colour SVG keeps both tapered width handles and the ordinary silhouette;
   assert.equal((xml.match(/<image /g) || []).length, 1);
   assert.match(xml, /id="source"[^>]+display:none/);
   assert.match(xml, /id="color-1"[^>]+display="none"/);
+  assert.match(xml, /id="fills"[^>]+inkscape:label="塗り（ベクター）"[^>]*><path id="color-1" inkscape:label="赤 &amp; &quot;白&quot;\uFFFD"/);
   const inkXml = svgExport.makeLayeredSvg(engine, image, 128, [], source, false);
   assert.doesNotMatch(inkXml, /id="fills"/);
   assert.match(inkXml, /id="lines"/);
@@ -48,6 +49,8 @@ test('both SVG choices fit a sloping coloured ring without filling its counter o
   const source='data:image/png;base64,'+png.encode(width,height,pixels).toString('base64');
   const flat=engine.makeSvg(art,engine.traceInk(art,128),colors);
   const layered=svgExport.makeLayeredSvg(engine,art,128,colors,source,true);
+  assert.doesNotMatch(flat, /inkscape:label/);
+  assert.match(layered, /inkscape:label="Selected red"/);
   for (const [xml,id] of [[flat,'pen'],[layered,'ink-outlines']]) {
     for (const pathId of ['color-1',id]) {
       const path=xml.match(new RegExp('<path id="'+pathId+'"[^>]* d="([^"]+)"'));

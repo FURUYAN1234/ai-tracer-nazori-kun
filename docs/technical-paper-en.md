@@ -1,4 +1,4 @@
-# AI Tracer Nazori-kun v0.2.0 Technical Report
+# AI Tracer Nazori-kun v0.3.0 Technical Report
 
 December 2, 2026 · FURU
 
@@ -49,11 +49,19 @@ The comparison view offers two exports, Paint from line art and Touch up the cur
 
 The encoder marks the painting layer in the PSD layer-state and layer-selection resources. Preview-size and original-size exports call the same layer builder. Export visibility is scoped to the resulting PSD and preserves the source, palette, and history in the project.
 
+### Vector ink and grouped fills in PSD
+
+The v0.3.0 PSD with separate color fills and vector ink stores closed cubic paths derived from the ink at the selected output size as a Photoshop shape. Users can move the nodes of that silhouette. The named Color fills folder contains separate raster layers for Palette A or B and retains per-layer visibility. The matching original raster is hidden for comparison, with paper at the bottom. Monochrome tracing omits the color fills.
+
+In variable-width SVG, named colour paths sit in the Fills (vector) group and can be selected independently. For centreline and width control, use the separate variable-width SVG. The MCP option `includeVectorPsd: true` adds `trace-vector-pen.psd`. Tracing, contour fitting, and layer construction run locally.
+
 ## Verification and limitations
 
 The Chromium app was exercised at G-pen strength 100 with a detailed fine-line clock restorer and a full-color kite maker. The kite maker opens by default; the clock restorer is second in the image list. A live transition from inking to coloring was checked on two color examples. Color and monochrome PSDs displayed correctly in Photoshop 2026 with paper beneath the artwork. The tested color PSD contained one pen layer, 34 color layers, and one paper layer. The app was exercised for single-color edits, undo and redo, and saving and reopening a detailed project.
 
 Photographs and continuous gradients are approximated. Low-contrast boundaries and overlapping dark colors may need adjustment.
+
+The normal interface exported Kite maker at 1122 × 1402 pixels. Binary readback found a shape with vector contours and 34 raster colour layers. The hidden source matched the output-sized original RGBA. In Photoshop 27.0.0, the pen could be moved independently of the fills, the fill folder could be hidden, and the edited PSD reopened. [Opened PSD and layer stack](assets/vector-psd-layers.png) · [View with the ink moved](assets/vector-psd-ink-moved.png)
 
 ## References
 

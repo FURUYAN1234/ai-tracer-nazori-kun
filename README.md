@@ -1,7 +1,7 @@
 # AI Tracer Nazori-kun / AIトレーサー なぞり君
 
 [![Open the web app / Webアプリを開く](docs/assets/button-open.png)](https://furuyan1234.github.io/ai-tracer-nazori-kun/)
-<a href="https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.2.0.zip"><img src="docs/assets/button-download-zip.png" alt="Download the v0.2.0 source ZIP / v0.2.0のソースZIPをダウンロード" width="232" height="53"></a>
+<a href="https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.3.0.zip"><img src="docs/assets/button-download-zip.png" alt="Download the v0.3.0 source ZIP / v0.3.0のソースZIPをダウンロード" width="232" height="53"></a>
 [![Download the bilingual manual PDF / 日英操作マニュアルPDFをダウンロード](docs/assets/button-manual.png)](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/releases/latest/download/nazori-kun-manual.pdf)
 [![Download the Nazori-kun skill ZIP / なぞり君専用スキルをダウンロード](https://img.shields.io/badge/ZIP-Nazori--kun%20Skill%20%2F%20専用スキル-804376?style=for-the-badge)](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/releases/latest/download/nazori-kun-skill.zip)
 [![Read the illustrated note guide / noteの画像付き解説を読む](https://img.shields.io/badge/note-Illustrated%20Guide%20%2F%20画像付き解説-804376?style=for-the-badge)](https://note.com/happy_duck780/n/n75301de9493a)
@@ -17,7 +17,7 @@ The browser runs the entire drawing pipeline locally with explicit algorithms an
 ### Windows launcher / Windowsのバッチ起動
 
 1. Install [Node.js](https://nodejs.org/) 22.15 or later. / [Node.js](https://nodejs.org/) 22.15以降をインストールします。
-2. [Download the v0.2.0 source ZIP / v0.2.0のソースZIPをダウンロード](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.2.0.zip) and choose **Extract All**. / ZIPを保存して右クリックし、 **すべて展開** を選びます。
+2. [Download the v0.3.0 source ZIP / v0.3.0のソースZIPをダウンロード](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.3.0.zip) and choose **Extract All**. / ZIPを保存して右クリックし、 **すべて展開** を選びます。
 3. Double-click `start_nazori.bat` in the extracted folder. The launcher checks the official GitHub release, verifies updated files, and opens the app at `http://127.0.0.1:8000/`. It also starts a local MCP endpoint. / 展開先の `start_nazori.bat` をダブルクリックします。公式GitHubの最新版を確認し、更新ファイルを検証してからブラウザーで `http://127.0.0.1:8000/` を開きます。同時にローカルMCPの接続先が立ち上がります。
 4. Keep the console open while using the local app. Press Ctrl+C there to stop. If an update fails, the launcher uses a working version. / 使用中は起動ウィンドウを開いたままにします。終了はそのウィンドウでCtrl+Cです。更新に失敗した場合は、起動できる版を使います。
 
@@ -63,6 +63,7 @@ Open a thumbnail from **画像一覧**, or use **保存…** above an image in t
 | Format / 形式 | Use / 使い分け |
 | --- | --- |
 | PNG | Share the selected image, or save the original as PNG. / 選んだ絵を表示・共有したいとき。元絵の保存にも使います。 |
+| PSD (separate color fills + vector ink) / PSD（色別の塗り＋ベクターのペン線） | Move the pen contour as a Photoshop shape, work on each raster fill, and compare it with the hidden original. / Photoshopでペン線の輪郭を動かし、色ごとのラスター塗りを編集できます。非表示の元絵と見比べられます。 |
 | PSD | Edit ink, individual color layers, and paper in Photoshop or a compatible editor. Layer visibility is preserved. / Photoshopなどでペン線・色別レイヤー・用紙を編集したいとき。色レイヤーの表示状態も保持します。 |
 | SVG | Scale the result or edit the shapes in a vector editor. Color areas and ink outlines are saved as vector paths. / 絵を拡大したいときや、ベクター編集ソフトで色面・線の輪郭を調整したいとき。 |
 | SVG (variable width) / SVG（可変幅・筆圧風） | Save editable vector lines above vector fills and an initially hidden copy of the original raster. The line-art view exports lines and the original only. / 配色A/Bから保存すると上から「線・塗り・元絵」、線画から保存すると「線・元絵」になります。 |
@@ -124,6 +125,21 @@ Run **トレスする** (Trace), then look below the comparison for **塗り直�
 Use **File → Open** in CLIP STUDIO PAINT or Photoshop. In CLIP STUDIO PAINT, select **彩色** or **加筆** directly below **ペン**. Photoshop uses the initial selection stored in the PSD. Unlock **ペン** to edit the ink itself. / クリスタまたはPhotoshopで **ファイル → 開く** を使います。クリスタでは **ペン** の直下の **彩色** または **加筆** を選びます。PhotoshopではPSDに記録した作業レイヤーが選ばれます。線そのものを直すときは **ペン** のロックを外します。
 
 The A/B comparison offers a palette selector. Monochrome traces offer Paint from line art. When original-size processing fails, a message and a preview-size save button appear. / 配色A・Bの比較画面では保存する配色を選べます。白黒原稿では **線画から塗る** を使います。元寸処理に失敗した場合は、理由と **プレビュー寸法で保存** ボタンが表示されます。
+
+### PSD with editable pen contours / ベクターのペン線を収めたPSD
+
+Trace an image and choose a result in **画像プレビュー** (Image preview). In **保存形式** (Format), select **PSD (separate color fills + vector ink) / PSD（色別の塗り＋ベクターのペン線）**, select Palette A or B for a color result, and save. Open the PSD in Photoshop, select the pen shape, then use the Direct Selection Tool to move its contour nodes. / 原稿をトレスして **画像プレビュー** を開き、**保存形式** で **PSD（色別の塗り＋ベクターのペン線）** を選びます。カラーの場合は使いたい配色AまたはBの結果を保存します。PhotoshopでPSDを開き、ペン線のシェイプを選ぶと、ダイレクト選択ツールで輪郭の点を動かせます。
+
+The visible **Lines (vector) / 線（ベクター）** shape sits above the **Color fills / 塗り（色別）** folder. Expand it to edit independently named raster fills. Toggle the folder to hide all fills. The PSD retains the selected palette and each fill’s visibility. It also embeds the matching **Original / 元絵** raster with visibility off, and the paper remains at the bottom. A monochrome trace has no color-fill layers. / 表示状態の **線（ベクター）** の下に **塗り（色別）** フォルダーがあり、開くと色ごとのラスターレイヤーを編集できます。フォルダーの表示を切ると、塗り全体を隠せます。選んだ配色と色ごとの表示状態を引き継ぎ、同じ原稿の **元絵** は非表示で収録します。最下段は用紙です。白黒原稿には色別の塗りを作りません。
+
+Choose the existing PSD format or the painting presets when you want to paint on raster layers. Use the separate variable-width SVG to change widths along the centreline of recovered strokes in Inkscape. / ラスターの筆で塗り直すときは、従来のPSDや塗り直し用の保存ボタンを使います。復元した線の中心に沿って太さを変えるときは、可変幅SVGをInkscapeで開きます。
+
+The built-in kite maker is shown in its save panel and after opening the exported PSD in Photoshop. The second image contains the original PSD render and explains the layer list. / 付属の「凧職人」を画像プレビューから保存し、Photoshopで開きました。2枚目は保存したPSDの初期表示と、レイヤーの内訳です。
+
+[![Kite maker in the PSD save panel / 凧職人をベクターのペン線付きPSDとして保存](docs/assets/vector-psd-save.png)](docs/assets/vector-psd-save.png)
+[![Kite-maker PSD layers and initial view / 凧職人のPSDを開いた初期表示とレイヤー](docs/assets/vector-psd-layers.png)](docs/assets/vector-psd-layers.png)
+
+[View a demonstration that moves the ink while keeping the fills in place / 塗りを残して線だけを動かした実演画像](docs/assets/vector-psd-ink-moved.png)
 
 ### Original-size export / 元寸保存
 
@@ -250,6 +266,8 @@ Independent engine tests / エンジンの単体検証
 node --test engine.test.cjs
 ```
 
+Set `includeVectorPsd: true` on `nazori_trace_png` to also save `trace-vector-pen.psd`. The regular raster PSD is written as usual. / `nazori_trace_png` で `includeVectorPsd: true` を指定すると `trace-vector-pen.psd` も保存します。従来のラスターPSDも出力します。
+
 ## AI Manga Creative Suite applications / 関連アプリ・プラグイン
 
 | Application / アプリ | Use / 用途 | Links / リンク |
@@ -286,3 +304,9 @@ node --test engine.test.cjs
 クリスタの .clip を SVG・PSD・PNG に変換するWindows用の習作です。 / An experimental Windows converter for Clip Studio Paint files.
 
 - [GitHub](https://github.com/FURUYAN1234/clip-drop) · [note](https://note.com/happy_duck780/n/n8a38199a75db)
+
+## ChangeLog / 更新履歴
+
+### v0.3.0 (2026-12-02)
+
+- **[PSD export / PSD保存]** Added a Photoshop shape for the pen outline, separate raster fills for the selected palette, and a hidden original. Existing save options and painting presets remain available. / ペン線の輪郭をPhotoshopのシェイプ、選んだ配色の塗りを色別ラスター、元絵を非表示レイヤーとして収録するPSDを追加しました。従来の保存形式と塗り直し用のプリセットも使えます。

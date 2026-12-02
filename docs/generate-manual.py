@@ -130,7 +130,7 @@ def build():
     m.link("Windows向けZIPをダウンロード", GIT + "/archive/refs/tags/v" + VERSION + ".zip")
     m.section("最初の一枚", "起動時のカラー作例「凧職人」で「トレスする」を押します。白黒の作例は「画像一覧」で「時計職人」を選び、「作業画面で開く」を押します。手持ちの画像は上部の「画像を取り込む」からPNG・JPEG・WebPを選びます。複数枚も読み込めます。")
     m.screenshot("image-list.jpg", "画像一覧で元絵と作業後を確認。サムネイルを押すと画像プレビューを開きます。", limit=180)
-    m.section("このマニュアルの内容", "2 原稿とペンタッチ／3 描画の再生と色の調整／4 書き出し／5 塗り直し用PSD／6 作業の再開・API設定・MCP／13 編集用SVG")
+    m.section("このマニュアルの内容", "2 原稿とペンタッチ／3 描画の再生と色の調整／4 書き出し／5 塗り直し用PSD／6 作業の再開・API設定・MCP／13 編集用SVG／17 ベクターのペン線を持つPSD")
 
     m.start("原稿を選んでトレスする", "原稿とペンタッチ")
     m.section("カラー原稿と白黒原稿", "カラー原稿では、ペン入れの後に筆へ切り替わり、元絵から拾った色を塗ります。白黒原稿は線画まで進みます。処理が終わると、元絵と作業後の絵が横に並びます。")
@@ -197,6 +197,24 @@ def build():
     m.paragraph("Trace the bundled kite-maker sample, select Palette A and save the variable-width SVG. With the source raster hidden, zoom to inspect the hair, flag line and goggles. The same coordinates were checked in a browser and Inkscape.")
     m.screenshot("svg-contours-800.png", "Previous export on the left, current export on the right. Small reflections and palette texture can remain.", limit=388)
     m.link("Open the full-size comparison", GIT + "/blob/main/docs/assets/svg-contours-800.png")
+    m.language = "ja"
+    m.start("ベクターのペン線を持つPSDを開く", "色別の塗り＋ベクターのペン線")
+    m.bookmark("日本語 | ベクターのペン線を持つPSD", "vector-psd-ja")
+    m.section("保存する", "原稿をトレスして「画像プレビュー」を開きます。カラーでは配色AまたはBの結果を選び、「保存形式」で「PSD（色別の塗り＋ベクターのペン線）」を指定して保存します。")
+    m.section("ペン線の輪郭を調整する", "PhotoshopでPSDを開き、レイヤーパネルの「線（ベクター）」を選びます。ダイレクト選択ツールで輪郭の点を選んで動かします。線の途中の太さを幅ハンドルで変える場合は、可変幅SVGをInkscapeで開きます。")
+    m.section("塗り・用紙・元絵を見比べる", "ペン線の下の「塗り（色別）」を開くと、色ごとのラスターレイヤーを編集できます。フォルダーごと表示を切ることもできます。選んだ配色と、非表示にした色も保存に反映されます。「元絵」は非表示で、最下段に用紙があります。白黒原稿には色別の塗りがありません。")
+    m.paragraph("通常のPSDと「線画から塗る」「今の配色に加筆」も使えます。ローカルMCPでは includeVectorPsd を true にすると、通常の出力に trace-vector-pen.psd を追加します。")
+
+    m.screenshot("vector-psd-save.png", "付属の「凧職人」で設定を選んだ保存画面。", limit=206)
+
+    m.language = "en"
+    m.start("Open a PSD with vector ink", "SEPARATE COLOR FILLS AND VECTOR INK")
+    m.bookmark("English | Vector ink PSD", "vector-psd-en")
+    m.section("Save the trace", "Trace the artwork and open Image preview. Select the desired Palette A or B result for color artwork. In File format, select PSD (separate color fills + vector ink) and save.")
+    m.section("Edit the pen contour", "Open the file in Photoshop, select the Lines (vector) shape in the Layers panel, then move contour points with the Direct Selection Tool. To adjust widths using centreline handles, open the separate variable-width SVG in Inkscape.")
+    m.section("Read the layer stack", "The Color fills folder sits below the pen shape. Open it to edit separate raster layers for the selected palette. Toggle the folder to hide them together. Each fill keeps its visibility. The document embeds the original raster with visibility off and puts paper at the bottom. A monochrome trace has no color-fill layers.")
+    m.paragraph("The regular PSD and both painting presets remain available. With local MCP, set includeVectorPsd to true to add trace-vector-pen.psd to the usual outputs.")
+    m.screenshot("vector-psd-layers.png", "The exported kite-maker PSD opened in Photoshop. Labels in the illustration are Japanese.", limit=220)
     m.finish()
 
 
@@ -212,7 +230,7 @@ def build_english(m):
     m.link("Download the source ZIP", GIT + "/archive/refs/tags/v" + VERSION + ".zip")
     m.section("Trace your first image", "Start with the color Kite maker example and select Trace. Open Watchmaker from the Image library to try monochrome tracing. To use your own artwork, select Import images and choose one or more PNG, JPEG, or WebP files.")
     m.screenshot("image-list.jpg", "Image library with originals and results. Select a thumbnail to preview it. The screenshot shows the Japanese interface.", limit=160)
-    m.section("In this manual", "8 Artwork and pen styles | 9 Replay and palettes | 10 Export | 11 Painting-ready PSDs | 12 Projects, API, and MCP | 14 Variable-width SVG")
+    m.section("In this manual", "8 Artwork and pen styles | 9 Replay and palettes | 10 Export | 11 Painting-ready PSDs | 12 Projects, API, and MCP | 14 Variable-width SVG | 18 Vector ink PSD")
 
     m.start("Select and trace your artwork", "ARTWORK AND PEN STYLES")
     m.section("Color and monochrome artwork", "For color artwork, the pen traces the lines first, then the brush fills in colors recovered from the original. Monochrome artwork produces line art. Once tracing finishes, compare the original and the result side by side.")

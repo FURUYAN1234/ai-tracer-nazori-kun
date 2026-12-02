@@ -21,6 +21,7 @@ const tool = {
       strength: { type: 'integer', minimum: 0, maximum: 100, default: 100 },
       threshold: { type: 'integer', minimum: 32, maximum: 248, default: 180 },
       includeLayeredSvg: { type: 'boolean', default: false, description: 'Also write an editable SVG with vector lines, color fills for color sources and an embedded hidden original raster.' },
+      includeVectorPsd: { type: 'boolean', default: false, description: 'Also write a Photoshop PSD with vector ink, grouped raster color fills and the hidden original raster.' },
     },
     required: ['input'],
     additionalProperties: false,
@@ -28,10 +29,12 @@ const tool = {
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
 };
 
-function trace(workspace, { input, pen = 'g', strength = 100, threshold = 180, includeLayeredSvg = false, ...other }) {
+function trace(workspace, { input, pen = 'g', strength = 100, threshold = 180,
+  includeLayeredSvg = false, includeVectorPsd = false, ...other }) {
   if (typeof input !== 'string' || !input || path.isAbsolute(input) || path.extname(input).toLowerCase() !== '.png'
       || !tool.inputSchema.properties.pen.enum.includes(pen) || !Number.isInteger(strength) || strength < 0 || strength > 100
-      || !Number.isInteger(threshold) || threshold < 32 || threshold > 248 || typeof includeLayeredSvg !== 'boolean' || Object.keys(other).length)
+      || !Number.isInteger(threshold) || threshold < 32 || threshold > 248 || typeof includeLayeredSvg !== 'boolean'
+      || typeof includeVectorPsd !== 'boolean' || Object.keys(other).length)
     throw new Error('Specify a relative PNG path and valid pen settings.');
   const candidate = path.resolve(workspace, input);
   function inside(target) {
@@ -59,8 +62,8 @@ function trace(workspace, { input, pen = 'g', strength = 100, threshold = 180, i
   const palette = Object.fromEntries(sourceRoles.filter(Boolean).map(hex => [hex, hex]));
   const assignment = E.resolveColors(layout, [], sourceRoles);
   const final = E.paint(outputInk, layout, assignment, palette);
-  const layers = E.makeLayers(outputInk, layout, assignment,
-    Object.keys(palette).filter(hex => hex !== '#ffffff').map(hex => ({ id: hex, name: '原稿色 ' + hex, hex })));
+  const roles = Object.keys(palette).map(hex => ({ id: hex, name: '原稿色 ' + hex, hex }));
+  const layers = E.makeLayers(outputInk, layout, assignment, roles);
   const inkContours = pen === 'original' ? contours : E.traceInk(outputInk, 192);
   const svg = E.makeSvg(image, inkContours, layers);
   const artifacts = [
@@ -74,6 +77,10 @@ function trace(workspace, { input, pen = 'g', strength = 100, threshold = 180, i
     const sourcePng = 'data:image/png;base64,' + PNG.encode(width, height, rgba).toString('base64');
     artifacts.push(['trace-layers.svg', makeLayeredSvg(E, pen === 'original' ? image : outputInk,
       pen === 'original' ? threshold : 192, layers, sourcePng, image.isColor)]);
+  }
+  if (includeVectorPsd) {
+    const { stack, flat, activeLayer } = E.makeVectorPsd(image, layers, final, inkContours);
+    artifacts.push(['trace-vector-pen.psd', Buffer.concat(PSD(image, stack, flat, activeLayer))]);
   }
   const folder = fs.mkdtempSync(path.join(workspace, 'nazori-'));
   for (const [name, content] of artifacts) fs.writeFileSync(path.join(folder, name), content, { flag: 'wx' });

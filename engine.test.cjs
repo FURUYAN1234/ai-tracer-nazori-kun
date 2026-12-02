@@ -246,6 +246,48 @@ test('PSD stores layer records and their channel payloads bottom to top', () => 
   assert.deepEqual(stack.map(({ name }) => name), ['Pen', 'Color', 'Paper']);
 });
 
+test('vector PSD groups separate raster colors, retains hidden straight RGBA and omits an empty folder', async () => {
+  const { makeVectorPsd } = require('./engine.js');
+  const { readPngSource } = require('./raster-source.js');
+  const png = require('./png.cjs');
+  const psd = require('./psd.js');
+  const img = drawing(['.#.', '.#.', '.#.']);
+  const rgba = Uint8ClampedArray.from({ length: 36 }, (_, i) => i * 7);
+  rgba.set([164, 81, 22, 17, 25, 120, 219, 0]);
+  const pngFile = new Blob([png.encode(img.width, img.height, rgba)], { type: 'image/png' });
+  const source = await readPngSource(pngFile, img.width, img.height, true);
+  assert.deepEqual(source.sourceRgba, rgba);
+  assert.deepEqual(png.decode(Buffer.from(await source.sourcePng.arrayBuffer())).rgba, rgba);
+  const layout = segment(img, 180);
+  const roles = [
+    { id: 'red', name: 'Red', hex: '#cc0000' },
+    { id: 'blue', name: 'Blue', hex: '#0000cc', hidden: true },
+  ];
+  const assignment = new Map([[layout.labels[0], 'red'], [layout.labels[2], 'blue']]);
+  const base = makeLayers(img, layout, assignment, roles);
+  const frame = { ...img, ...source };
+  const preview = paint(img, layout, assignment, { red: roles[0].hex });
+  const contours = traceInk(img, 180);
+  const result = makeVectorPsd(frame, base, preview, contours);
+  assert.deepEqual(result.stack.map(layer => [layer.label, !!layer.hidden, layer.divider ?? 0]), [
+    ['線（ベクター）', false, 0], ['塗り（色別）', false, 2], ['Red', false, 0], ['Blue', true, 0],
+    ['</Layer group>', false, 3], ['元絵', true, 0], ['用紙', false, 0],
+  ]);
+  assert.equal(result.stack.at(-2).pixels, source.sourceRgba);
+  assert.equal(result.flat, preview);
+  assert.equal(result.activeLayer, 0);
+  const data = Buffer.concat(psd(frame, result.stack, result.flat, result.activeLayer));
+  assert.ok(data.includes('8BIMvmsk'));
+  assert.ok(data.includes('8BIMSoCo'));
+  assert.ok(data.includes('8BIMlsct'));
+  assert.equal(data.readUInt32BE(62), result.stack.length);
+  assert.deepEqual(base.map(layer => layer.label), ['ペン', 'Red', 'Blue', '用紙']);
+  const mono = makeVectorPsd(frame, makeLayers(img, layout, new Map(), []), preview, []);
+  assert.deepEqual(mono.stack.map(layer => layer.label), ['線（ベクター）', '元絵', '用紙']);
+  const emptyVector = Buffer.concat(psd(frame, mono.stack, mono.flat, mono.activeLayer));
+  assert.equal(emptyVector.readUInt32BE(emptyVector.indexOf('8BIMvmsk') + 8), 60);
+});
+
 test('source palette assigns a class to disjoint regions and stores a local edit only for the selected region', () => {
   const img = drawing(['.....', '..#..', '.....']);
   img.ink = Uint8Array.from('..#....#....#..', cell => cell === '#' ? 0 : 255);
