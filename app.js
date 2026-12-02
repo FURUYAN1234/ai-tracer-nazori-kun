@@ -693,8 +693,8 @@
     const image = output(panel, mode);
     $('export-image').replaceChildren(image);
     const formats = mode === 'source' ? ['png']
-      : mode === 'ink' && panelHasColor(panel) ? ['png', 'svg']
-        : ['png', 'psd', 'svg', 'json'];
+      : mode === 'ink' && panelHasColor(panel) ? ['png', 'svg', 'layered-svg']
+        : ['png', 'psd', 'svg', 'layered-svg', 'json'];
     const field = $('export-type');
     for (const option of field.options) {
       option.hidden = option.disabled = !formats.includes(option.value);
@@ -731,6 +731,20 @@
       : panel.originalWidth ? t('原稿は元寸保存の上限（1,600万画素）を超えています。保存寸法は ' + size + ' です。',
         'The original exceeds the 16-million-pixel export limit. The output size is ' + size + '.')
         : t('保存寸法は ' + size + ' です。', 'The output size is ' + size + '.');
+    const format = $('export-type').value;
+    if (format === 'layered-svg') {
+      const layers = mode === 'ink'
+        ? t('上から、線（ベクター）・元絵（ラスター、初期は非表示）の2レイヤーです。', 'Two layers, top to bottom: vector lines, then the original raster (initially hidden).')
+        : t('上から、線（ベクター）・塗り（ベクター）・元絵（ラスター、初期は非表示）の3レイヤーです。', 'Three layers, top to bottom: vector lines, vector fills, then the original raster (initially hidden).');
+      $('export-help').textContent = t('Inkscapeで、中心線を取れた線を曲げたり、途中の太さを変えたりできます。', 'In Inkscape, bend a fitted stroke or change its width at one point. ') + layers;
+      return;
+    }
+    if (format === 'svg') {
+      $('export-help').textContent = mode === 'ink'
+        ? t('線の太細を輪郭として保存します。形を直すときは輪郭の点を動かします。', 'Preserves thick and thin lines as outlines. Move outline nodes to edit their shape.')
+        : t('選んだ配色と線の太細を、塗りと輪郭のパスで保存します。', 'Saves the selected colors and the thick and thin parts of each line as filled paths.');
+      return;
+    }
     $('export-help').textContent = t(mode === 'source' ? '元絵は PNG で保存できます。'
       : mode === 'ink' && panelHasColor(panel) ? '色レイヤー付きの PSD と座標 JSON は、配色 A または B の画像から保存できます。' : '');
   }
@@ -852,14 +866,18 @@
     const { width, height } = panel;
     const pen = styled(model);
     // The interchange path uses the visible pen silhouette at half opacity.
-    const contours = state.pen === 'original' ? model.contours : E.traceInk(pen, 192);
-    if (format === 'svg') {
+    const layered = format === 'layered-svg';
+    const contours = layered ? [] : state.pen === 'original' ? model.contours : E.traceInk(pen, 192);
+    if (format === 'svg' || layered) {
       const assignments = assignedColors(panel, model.layout);
       const roles = mode === 'ink' ? [] : panelRoles(panel).map(role => ({ ...role, hex: role[mode] }));
       const layers = E.makeLayers(pen, model.layout, assignments, roles);
-      const xml = E.makeSvg(panel, contours, layers);
+      const xml = layered
+        ? window.NazoriSvg.makeLayeredSvg(E, state.pen === 'original' ? panel : pen,
+          state.pen === 'original' ? state.threshold : 192, layers, output(panel, 'source').toDataURL('image/png'), mode !== 'ink')
+        : E.makeSvg(panel, contours, layers);
       const suffix = mode === 'b' ? '-b' : mode === 'ink' && panelHasColor(panel) ? '-ink' : '';
-      downloadExport(new Blob([xml], { type: 'image/svg+xml' }), panel.name + suffix + '.svg');
+      downloadExport(new Blob([xml], { type: 'image/svg+xml' }), panel.name + suffix + (layered ? '-layers' : '') + '.svg');
     } else {
       const data = { format: 'nazori-coordinates/1', units: 'px', origin: 'top-left', width, height, pen: state.pen,
         strength: state.strength,
@@ -1522,8 +1540,9 @@
       try {
         const blob = await originalExport(panel, mode, type);
         const suffix = type === 'png' ? '-' + mode : type === 'json' ? '-coordinates'
-          : mode === 'b' ? '-b' : type === 'svg' && mode === 'ink' && panelHasColor(panel) ? '-ink' : '';
-        downloadExport(blob, panel.name + suffix + '-original.' + type);
+          : mode === 'b' ? '-b' : (type === 'svg' || type === 'layered-svg') && mode === 'ink' && panelHasColor(panel) ? '-ink' : '';
+        const extension = type === 'layered-svg' ? 'svg' : type;
+        downloadExport(blob, panel.name + suffix + (type === 'layered-svg' ? '-layers' : '') + '-original.' + extension);
       } catch (error) {
         writeMessage('export-status', error.message || '元寸で保存できませんでした。プレビュー寸法で保存できます。');
       } finally {
@@ -1534,7 +1553,7 @@
     }
     try {
       if (type === 'psd') return savePsd(panel, mode);
-      if (type === 'svg' || type === 'json') return saveVector(type, panel, mode);
+      if (type === 'svg' || type === 'layered-svg' || type === 'json') return saveVector(type, panel, mode);
       output(panel, mode).toBlob(blob => {
         if (blob) {
           if (exportSelection === target) downloadExport(blob, panel.name + '-' + mode + '.png');
@@ -1548,7 +1567,10 @@
       console.error(error);
     }
   };
-  $('export-type').onchange = () => writeMessage('export-status', '');
+  $('export-type').onchange = () => {
+    renderExportLabels();
+    writeMessage('export-status', '');
+  };
   $('painting-recolor').onclick = () => savePainting('recolor');
   $('painting-touchup').onclick = () => savePainting('touchup');
   $('painting-variant').onchange = () => clearPaintingFeedback();
