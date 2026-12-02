@@ -485,12 +485,27 @@
     };
   }
 
+  function makeVectorPsd(image, base, flat, contours) {
+    const { width, height } = image;
+    const colors = base.slice(1, -1);
+    const empty = { top: 0, left: 0, width: 0, height: 0, pixels: new Uint8Array(0) };
+    const folder = colors.length ? [
+      { ...empty, name: 'Color fills', label: '塗り（色別）', divider: 2 },
+      ...colors,
+      { ...empty, name: '</Layer group>', label: '</Layer group>', divider: 3 },
+    ] : [];
+    const pen = { ...base[0], label: '線（ベクター）', penContours: contours };
+    const original = { name: 'Original', label: '元絵', top: 0, left: 0, width, height, hidden: true,
+      pixels: image.sourceRgba ?? image.rgba };
+    return { stack: [pen, ...folder, original, base.at(-1)], flat, activeLayer: 0 };
+  }
+
   function contourPathData(shapes) {
     const fitter = typeof module !== 'undefined' && module.exports ? require('./contour-fit.js') : root.NazoriContours;
     return shapes.map(({points}) => fitter.fitContour(points)).join('');
   }
 
-  function svgColorPaths(layers, edgeLimit) {
+  function svgColorPaths(layers, edgeLimit, namedLayers = false) {
     const colors=layers.filter(layer=>layer.hex);
     if(!colors.length)return '';
     const pen=layers.find(layer=>layer.name==='Pen');
@@ -552,7 +567,11 @@
       const boundaries=traceInk({width:w,height:h,ink:coverage},128,edgeLimit);
       edgeLimit-=boundaries.reduce((sum,ring)=>sum+ring.length,0);
       const visibility=layer.hidden?' display="none"':'';
-      return '<path id="color-'+id+'" fill="'+layer.hex+'" d="'+contourPathData(boundaries)+'" transform="translate('+left+' '+top+')"'+visibility+'/>';
+      const label = namedLayers ? ' inkscape:label="' + (layer.label ?? layer.name ?? layer.hex)
+        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '\uFFFD')
+        .replace(/[&<>"']/g, character =>
+          ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[character]) + '"' : '';
+      return '<path id="color-'+id+'"'+label+' fill="'+layer.hex+'" d="'+contourPathData(boundaries)+'" transform="translate('+left+' '+top+')"'+visibility+'/>';
     }).join('');
   }
 
@@ -564,7 +583,7 @@
   }
 
   const engine = { segment, regionAt, resolveColors, paint, traceInk, rebuildInk, inkTimeline, traceWeight, inkCrossSection, stylizeInk,
-    inspectRaster, sampleColors, swatchHex, makeLayers, makePaintingPsd, makeSvg, contourPathData, svgColorPaths };
+    inspectRaster, sampleColors, swatchHex, makeLayers, makePaintingPsd, makeVectorPsd, makeSvg, contourPathData, svgColorPaths };
   if (typeof module !== 'undefined' && module.exports) module.exports = engine;
   else root.KomaEngine = engine;
 })(globalThis);

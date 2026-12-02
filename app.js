@@ -534,8 +534,9 @@
       data.panels = [];
       let sourceBytes = 0;
       for (const panel of panels) {
-        const { name, markers, sourceRoles, barriers, traced, originalFile, originalWidth, originalHeight } = panel;
-        const record = { name, markers, sourceRoles, barriers, traced, source: output(panel, 'source').toDataURL('image/png') };
+        const { name, markers, sourceRoles, barriers, traced, originalFile, originalWidth, originalHeight, sourcePng } = panel;
+        const source = sourcePng ? await blobDataUrl(sourcePng) : output(panel, 'source').toDataURL('image/png');
+        const record = { name, markers, sourceRoles, barriers, traced, source };
         if (originalWidth) {
           record.originalWidth = originalWidth;
           record.originalHeight = originalHeight;
@@ -573,7 +574,10 @@
       const image = canvas(width, height);
       image.getContext('2d').drawImage(bitmap, 0, 0, image.width, image.height);
       const drawing = readInk(image);
-      if (width === originalWidth && height === originalHeight) return drawing;
+      if (width === originalWidth && height === originalHeight) {
+        const source = await raster.readPngSource(file, width, height, true);
+        return source ? { ...drawing, ...source } : drawing;
+      }
       return { ...drawing, originalWidth, originalHeight,
         originalFile: raster.canExportOriginal(originalWidth, originalHeight) ? file : null };
     } finally {
@@ -695,8 +699,8 @@
     const image = output(panel, mode);
     $('export-image').replaceChildren(image);
     const formats = mode === 'source' ? ['png']
-      : mode === 'ink' && panelHasColor(panel) ? ['png', 'svg', 'layered-svg']
-        : ['png', 'psd', 'svg', 'layered-svg', 'json'];
+      : mode === 'ink' && panelHasColor(panel) ? ['png', 'svg', 'layered-svg', 'vector-psd']
+        : ['png', 'psd', 'svg', 'layered-svg', 'vector-psd', 'json'];
     const field = $('export-type');
     for (const option of field.options) {
       option.hidden = option.disabled = !formats.includes(option.value);
@@ -734,6 +738,14 @@
         'The original exceeds the 16-million-pixel export limit. The output size is ' + size + '.')
         : t('保存寸法は ' + size + ' です。', 'The output size is ' + size + '.');
     const format = $('export-type').value;
+    if (format === 'vector-psd') {
+      $('export-help').textContent = mode === 'ink'
+        ? t('Photoshopで線の輪郭点を動かせます。線画では線、非表示の元絵、用紙を保存します。',
+          'Move the ink outline points in Photoshop. The line-art export contains the ink, the hidden original and the paper.')
+        : t('Photoshopで線の輪郭点を動かせます。線の下の「塗り（色別）」フォルダーに色ごとのラスターをまとめます。元絵は初期状態では非表示です。',
+          'Move the ink outline points in Photoshop. The folder beneath the ink contains separate raster fills for each color. The original is hidden initially.');
+      return;
+    }
     if (format === 'layered-svg') {
       const layers = mode === 'ink'
         ? t('上から、線（ベクター）・元絵（ラスター、初期は非表示）の2レイヤーです。', 'Two layers, top to bottom: vector lines, then the original raster (initially hidden).')
@@ -796,15 +808,25 @@
     $('view').querySelector('[data-export-key="' + opener.dataset.exportKey + '"]')?.focus();
   }
 
-  function savePsd(panel, mode) {
+  function vectorPsdSuffix(panel, mode) {
+    return (mode === 'b' ? '-b' : mode === 'ink' && panelHasColor(panel) ? '-ink' : '') + '-vector-pen';
+  }
+
+  function savePsd(panel, mode, vector = false) {
     const model = geometry(panel);
     const pen = styled(model);
     const assignments = assignedColors(panel, model.layout);
     const colors = mode === 'ink' ? {} : palette(panel, mode);
     const roles = mode === 'ink' ? [] : panelRoles(panel).map(role => ({ ...role, hex: role[mode] }));
-    const stack = E.makeLayers(pen, model.layout, assignments, roles);
-    const layers = window.KomaPSD(panel, stack, E.paint(pen, model.layout, assignments, colors));
-    downloadExport(new Blob(layers, { type: 'image/vnd.adobe.photoshop' }), panel.name + (mode === 'b' ? '-b' : '') + '.psd');
+    const base = E.makeLayers(pen, model.layout, assignments, roles);
+    const rendered = E.paint(pen, model.layout, assignments, colors);
+    const { stack, flat, activeLayer } = vector
+      ? E.makeVectorPsd(panel, base, rendered,
+        state.pen === 'original' ? model.contours : E.traceInk(pen, 192))
+      : { stack: base, flat: rendered };
+    const layers = window.KomaPSD(panel, stack, flat, activeLayer);
+    const suffix = vector ? vectorPsdSuffix(panel, mode) : mode === 'b' ? '-b' : '';
+    downloadExport(new Blob(layers, { type: 'image/vnd.adobe.photoshop' }), panel.name + suffix + '.psd');
   }
 
   function clearPaintingFeedback(message = '') {
@@ -1541,9 +1563,9 @@
       writeMessage('export-status', '元寸で処理中…');
       try {
         const blob = await originalExport(panel, mode, type);
-        const suffix = type === 'png' ? '-' + mode : type === 'json' ? '-coordinates'
+        const suffix = type === 'vector-psd' ? vectorPsdSuffix(panel, mode) : type === 'png' ? '-' + mode : type === 'json' ? '-coordinates'
           : mode === 'b' ? '-b' : (type === 'svg' || type === 'layered-svg') && mode === 'ink' && panelHasColor(panel) ? '-ink' : '';
-        const extension = type === 'layered-svg' ? 'svg' : type;
+        const extension = type === 'layered-svg' ? 'svg' : type === 'vector-psd' ? 'psd' : type;
         downloadExport(blob, panel.name + suffix + (type === 'layered-svg' ? '-layers' : '') + '-original.' + extension);
       } catch (error) {
         writeMessage('export-status', error.message || '元寸で保存できませんでした。プレビュー寸法で保存できます。');
@@ -1554,7 +1576,7 @@
       return;
     }
     try {
-      if (type === 'psd') return savePsd(panel, mode);
+      if (type === 'psd' || type === 'vector-psd') return savePsd(panel, mode, type === 'vector-psd');
       if (type === 'svg' || type === 'layered-svg' || type === 'json') return saveVector(type, panel, mode);
       output(panel, mode).toBlob(blob => {
         if (blob) {

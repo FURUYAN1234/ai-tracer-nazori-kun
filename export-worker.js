@@ -64,6 +64,13 @@ self.onmessage = async ({ data: { file, originalWidth, originalHeight, panel, ro
         const paths = pen === 'original' ? contours : engine.traceInk(styled, 192, limits.edges);
         const stack = engine.makeLayers(styled, layout, assignments, selected, limits.layerBytes);
         blob = new Blob([engine.makeSvg(shape, paths, stack, limits.edges)], { type: 'image/svg+xml' });
+      } else if (type === 'vector-psd') {
+        const paths = pen === 'original' ? contours : engine.traceInk(styled, 192, limits.edges);
+        const base = engine.makeLayers(styled, layout, assignments, selected, limits.layerBytes - image.rgba.byteLength);
+        const source = await raster.readPngSource(file, width, height);
+        const rendered = engine.paint(styled, layout, assignments, colors);
+        const { stack, flat, activeLayer } = engine.makeVectorPsd({ ...image, ...source }, base, rendered, paths);
+        blob = new Blob(self.KomaPSD(shape, stack, flat, activeLayer), { type: 'image/vnd.adobe.photoshop' });
       } else if (type === 'psd') {
         const { stack, flat, activeLayer } = paintingPreset
           ? engine.makePaintingPsd(styled, layout, assignments, selected, paintingPreset, limits.layerBytes)

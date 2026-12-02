@@ -166,7 +166,7 @@
     const raster = '<g id="source" inkscape:groupmode="layer" inkscape:label="元絵（ラスター）" style="display:none">'
       + '<image width="' + width + '" height="' + height + '" xlink:href="' + sourcePng + '"/></g>';
     const fills = includeFills ? '<g id="fills" inkscape:groupmode="layer" inkscape:label="塗り（ベクター）" fill-rule="nonzero">'
-      + engine.svgColorPaths(layers, edgeLimit) + '</g>' : '';
+      + engine.svgColorPaths(layers, edgeLimit, true) + '</g>' : '';
     const lines = '<g id="lines" inkscape:groupmode="layer" inkscape:label="線（ベクター）" fill="#000">' + paths + '</g>';
     return '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"'
       + ' xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="' + width + '" height="' + height

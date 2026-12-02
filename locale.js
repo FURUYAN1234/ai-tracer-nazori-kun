@@ -60,6 +60,8 @@
     'この彩色は AI 不使用': 'Coloring runs without AI',
     '領域ごとに色を割り当てて処理': 'Assigns colors by region',
     '塗り直し用PSDを保存': 'Save a painting-ready PSD',
+    'PSD（色別の塗り＋ベクターのペン線）': 'PSD (separate color fills + vector ink)',
+    'このペン線はPSDの1輪郭の点数上限を超えています。': 'An ink outline exceeds the PSD point limit.',
     '線画から塗る': 'Paint from line art',
     '今の配色に加筆': 'Touch up current palette',
     '配色': 'Palette',

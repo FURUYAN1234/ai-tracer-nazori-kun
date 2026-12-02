@@ -1,5 +1,73 @@
 (function (root) {
   'use strict';
+  // fitContour emits absolute M/L/Q segments and relative h/v for rectangles.
+  // Store the same rounded contours as native Photoshop cubic Bezier knots.
+  function photoshopContour(data) {
+    const tokens = data.match(/[MLQhvZ]|[-+]?(?:\d*\.)?\d+(?:e[-+]?\d+)?/gi) || [];
+    const knots = [];
+    let previous;
+    function add(x, y) {
+      const knot = [x, y, x, y, x, y];
+      knots.push(knot);
+      previous = knot;
+    }
+    let i = 0;
+    while (i < tokens.length) {
+      const command = tokens[i++];
+      if (command === 'Z') break;
+      let x = Number(tokens[i++]);
+      if (command === 'h') { add(previous[2] + x, previous[3]); continue; }
+      if (command === 'v') { add(previous[2], previous[3] + x); continue; }
+      let y = Number(tokens[i++]);
+      if (command === 'M') { add(x, y); continue; }
+      if (command === 'L') {
+        if (previous[2] !== x || previous[3] !== y) add(x, y);
+        continue;
+      }
+      if (command !== 'Q') throw new Error('ペン線の曲線を解釈できませんでした。');
+      const endX = Number(tokens[i++]), endY = Number(tokens[i++]);
+      previous[4] = (previous[2] + 2 * x) / 3;
+      previous[5] = (previous[3] + 2 * y) / 3;
+      add(endX, endY);
+      previous[0] = (endX + 2 * x) / 3;
+      previous[1] = (endY + 2 * y) / 3;
+    }
+    if (knots.length > 1 && knots[0][2] === previous[2] && knots[0][3] === previous[3]) {
+      knots[0][0] = previous[0];
+      knots[0][1] = previous[1];
+      knots.pop();
+    }
+    return knots;
+  }
+
+  function nativeMask(contours, width, height) {
+    const fitter = typeof module !== 'undefined' && module.exports ? require('./contour-fit.js') : root.NazoriContours;
+    const paths = contours.map(contour => photoshopContour(fitter.fitContour(contour.points))).filter(knots => knots.length >= 2);
+    const records = paths.reduce((count, knots) => count + 1 + knots.length, 2);
+    const bytes = new Uint8Array(8 + 26 * records);
+    const view = new DataView(bytes.buffer);
+    view.setUint32(0, 3);
+    view.setUint16(8, 6); // Path fill rule.
+    view.setUint16(34, 8); // Initial fill is empty.
+    let offset = 60;
+    for (const [index, knots] of paths.entries()) {
+      if (knots.length > 65535) throw new Error('このペン線はPSDの1輪郭の点数上限を超えています。');
+      view.setUint16(offset + 2, knots.length);
+      view.setInt16(offset + 4, index === 0 ? 1 : -1);
+      view.setUint16(offset + 6, 2); // Opposite winding keeps counters transparent.
+      offset += 26;
+      for (const knot of knots) {
+        view.setUint16(offset, 2);
+        for (let k = 0; k < 3; k++) {
+          view.setInt32(offset + 2 + 8 * k, Math.round(knot[k * 2 + 1] / height * 0x1000000));
+          view.setInt32(offset + 6 + 8 * k, Math.round(knot[k * 2] / width * 0x1000000));
+        }
+        offset += 26;
+      }
+    }
+    return bytes;
+  }
+
   function encode({ width, height }, stack, flat, activeLayer) {
     const chunks = [];
     function fields(...values) {
@@ -26,6 +94,15 @@
       const unicodeBlock = fields(['8BIMluni', 8], [4 + label.length * 2, 4],
         [label.length, 4], ...label.split('').map(character => [character.charCodeAt(0), 2]));
       const blocks = [unicodeBlock];
+      if (layer.penContours) {
+        const mask = nativeMask(layer.penContours, width, height);
+        blocks.push(fields(['8BIMvmsk', 8], [mask.length, 4]), mask);
+        // Solid black fill descriptor, independent of the compatibility pixel preview.
+        const color = fields([16, 4], [0, 4], [0, 4], ['null', 4], [1, 4],
+          [0, 4], ['Clr ', 4], ['Objc', 4], [0, 4], [0, 4], ['RGBC', 4], [3, 4],
+          ...['Rd  ', 'Grn ', 'Bl  '].flatMap(key => [[0, 4], [key, 4], ['doub', 4], [0, 4], [0, 4]]));
+        blocks.push(fields(['8BIMSoCo', 8], [color.length, 4]), color);
+      }
       if (id) blocks.push(fields(['8BIMlyid', 8], [4, 4], [id, 4]));
       if (divider) blocks.push(fields(['8BIMlsct', 8], [4, 4], [divider, 4]));
       if (locked) blocks.push(fields(['8BIMlspf', 8], [4, 4], [0x80000007, 4]));

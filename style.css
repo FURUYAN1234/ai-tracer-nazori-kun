@@ -158,10 +158,12 @@ button[aria-pressed='true'] { background: var(--sheet); border-color: var(--line
 .export-panel { padding: 16px; background: var(--sheet); border: 1px solid var(--line); border-radius: 11px; }
 .export-panel h2 { font-size: 17px; margin-bottom: 10px; }
 #export-target { margin: 0 0 3px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.export-controls { align-items: end; }
-.export-controls > div { flex: 1; min-width: 0; }
+.export-controls { align-items: end; flex-wrap: wrap; }
+.export-controls > div { flex: 1 1 256px; min-width: 0; }
 .export-controls label { display: block; margin-bottom: 4px; font-size: 12px; }
 #export-type { width: 100%; }
+#export { margin-inline-start: auto; }
+@media (max-width: 360px) { #export-type { font-size: 12px; padding-inline: 8px; } }
 .export-size { margin-top: 12px; }
 .export-size label { display: block; margin-bottom: 4px; font-size: 12px; }
 #export-size { width: 100%; }
