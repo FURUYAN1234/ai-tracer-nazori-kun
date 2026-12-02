@@ -9,7 +9,7 @@ Use the [web app](https://furuyan1234.github.io/ai-tracer-nazori-kun/) for inter
 
 ## Choose the output
 
-- For editable lines or fills, offer the two SVG choices. Standard SVG contains the traced paths. Layered SVG from line art contains vector lines and a hidden original raster. Palette A or B also includes vector fills between them. Name the layers in the order the editor will show them. Leave lettering and balloons in the illustration.
+- Choose PNG to share the finished pixels, SVG (outlines) to edit traced shapes, or SVG (variable width) to bend fitted strokes and adjust their widths in Inkscape. The variable-width export places vector lines above a hidden original raster. Palette A or B also includes vector fills between them. Name the layers in the order the editor will show them. Lettering and balloons stay in the illustration.
 - Verify width editing on an isolated stroke in Inkscape. Intersections and broad ink shapes use outline nodes. A flattened source supplies an estimate of the visible width.
 
 - Use the browser for PNG, JPEG, or WebP input, pen and palette editing, playback, painting-ready PSDs, and original-size processing. Trace the image and compare the result with the original before exporting.

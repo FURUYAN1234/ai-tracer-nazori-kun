@@ -10,7 +10,7 @@ Palette export stacks the original raster, vector fills and vector lines from bo
 
 The exporter thins connected ink components and checks endpoints and junctions. For a simple open stroke it samples the width perpendicular to the fitted centreline and checks the area against the traced silhouette. The SVG stores both the standard outline and an Inkscape PowerStroke with editable widths. Rings, branches and broad shapes retain the traced outer and inner contours.
 
-The built-in 1122 × 1402 color example was saved from the in-app browser and reopened in Inkscape 1.2.2. The standard and layered exports had identical rendered pixels. The palette file had 34 fill paths and 129 width-editable strokes. Recoloring a fill and changing a width control each changed the expected part of the rendered image. For an editable centreline in CLIP STUDIO PAINT, export the visible ink alone as a transparent original-size PNG, then use Convert Layer to create a vector layer.
+The built-in 1122 × 1402 color example was saved from the in-app browser and reopened in Inkscape 1.2.2. The outline and variable-width SVG exports rendered with identical pixels. The palette file had 34 fill paths and 129 width-editable strokes. Recoloring a fill and changing a width control each changed the expected part of the rendered image. For an editable centreline in CLIP STUDIO PAINT, export the visible ink alone as a transparent original-size PNG, then use Convert Layer to create a vector layer.
 
 ## Abstract
 
