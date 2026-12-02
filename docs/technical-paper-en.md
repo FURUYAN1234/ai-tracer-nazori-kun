@@ -4,6 +4,8 @@ December 2, 2026 · FURU
 
 ## Editable SVG layers and stroke width
 
+PNG saves pixels. Outline SVG preserves the silhouette of each stroke. Variable-width SVG additionally exposes fitted centrelines and widths for editing. All three run locally.
+
 Palette export stacks the original raster, vector fills and vector lines from bottom to top. The line-art view includes the original and the lines. The original is initially hidden. Width estimates come from the traced pixels. No pen input history is required.
 
 The exporter thins connected ink components and checks endpoints and junctions. For a simple open stroke it samples the width perpendicular to the fitted centreline and checks the area against the traced silhouette. The SVG stores both the standard outline and an Inkscape PowerStroke with editable widths. Rings, branches and broad shapes retain the traced outer and inner contours.

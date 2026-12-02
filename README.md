@@ -65,7 +65,7 @@ Open a thumbnail from **画像一覧**, or use **保存…** above an image in t
 | PNG | Share the selected image, or save the original as PNG. / 選んだ絵を表示・共有したいとき。元絵の保存にも使います。 |
 | PSD | Edit ink, individual color layers, and paper in Photoshop or a compatible editor. Layer visibility is preserved. / Photoshopなどでペン線・色別レイヤー・用紙を編集したいとき。色レイヤーの表示状態も保持します。 |
 | SVG | Scale the result or edit the shapes in a vector editor. Color areas and ink outlines are saved as vector paths. / 絵を拡大したいときや、ベクター編集ソフトで色面・線の輪郭を調整したいとき。 |
-| SVG (layered) / SVG（レイヤー付き） | Save editable vector lines above vector fills and an initially hidden copy of the original raster. The line-art view exports lines and the original only. / 配色A/Bから保存すると上から「線・塗り・元絵」、線画から保存すると「線・元絵」になります。 |
+| SVG (variable width) / SVG（可変幅・筆圧風） | Save editable vector lines above vector fills and an initially hidden copy of the original raster. The line-art view exports lines and the original only. / 配色A/Bから保存すると上から「線・塗り・元絵」、線画から保存すると「線・元絵」になります。 |
 | Coordinate JSON / 座標JSON | Send outlines, replay order and color assignments to another program. The schema is nazori-coordinates/1; pixel coordinates start in the top left. / 自作の再生ツールや変換スクリプトに輪郭・再生順・色の割り当てを渡したいとき。左上が原点で、単位はピクセルです。 |
 
 ![PSD export selected in the image preview / 画像プレビューでPSDを選んだ保存画面](docs/assets/export-psd.jpg)
@@ -76,15 +76,23 @@ Choose **English** or **日本語** in the header. The current artwork, palette,
 
 Open **User manual PDF / 操作マニュアル PDF** in the header. One file includes the Japanese and English instructions, with links to jump between languages. It covers installation, tracing, export formats, project recovery, and local MCP setup. / 画面上部の **操作マニュアル PDF** から、日英両方の操作手順を収めたPDFを開けます。文書内のリンクで言語を移動でき、起動、トレス、保存形式、作業の再開、ローカルMCPの接続を確認できます。
 
-### Choose a standard or layered SVG / 2種類のSVGの選び方
+### Choose PNG, outlines or variable-width SVG / PNGと2種類のSVGの選び方
+
+| 保存形式 / Format | 使いどころ / When to choose it |
+|---|---|
+| PNG | 見たままの絵を投稿したり他の原稿に貼ったりするとき。 / Share or place the rendered pixels. |
+| SVG（輪郭） / SVG (outlines) | 太細を含む線の形を保って拡大し、輪郭の点を直すとき。 / Scale the silhouette or edit its outline nodes, including any tapers. |
+| SVG（可変幅・筆圧風） / SVG (variable width) | Inkscapeで線を一本動かし、曲げたり部分的に太くしたりするとき。 / Move or bend a fitted stroke in Inkscape and adjust its width at individual points. |
+
+この3形式はすべて端末内で保存できます。 / All three formats are saved locally without an image API.
 
 **筆圧のような強弱を編集できるベクター線**。Gペンで描いたような入り抜きはPNGに見えている線幅から推定します。Inkscapeでは、中心線が取れた一本を移動し、途中の点を動かして曲げ、幅ハンドルでその位置だけ太くできます。ペンタブで描いたときの筆圧値は復元できません。
 
 **Editable variable-width vector lines.** Visible tapers supply the width estimates. In Inkscape you can move a fitted stroke, bend its centerline and adjust the width at one point. The file contains the estimated widths. Original tablet pressure readings are unavailable.
 
-トレス結果の「配色 Aを保存」、または「元絵と線画」の「線画を保存」を開き、保存形式を選びます。「SVG（標準）」は元絵を埋め込まず、仕上がりの色面と線の輪郭を保存します。「SVG（レイヤー付き）」を選ぶと、保存ボタンの下に、選んだ画像のレイヤー名と順番が表示されます。線と塗りを同時に表示すれば完成図になり、どちらかを隠せば片方だけ編集できます。元絵は初期状態では非表示です。元絵を見るときは上のベクターレイヤーを隠してください。
+トレス結果の「配色 Aを保存」、または「元絵と線画」の「線画を保存」を開き、保存形式を選びます。「SVG（輪郭）」は元絵を埋め込まず、仕上がりの色面と線の輪郭を保存します。「SVG（可変幅・筆圧風）」を選ぶと、保存ボタンの下に、選んだ画像のレイヤー名と順番が表示されます。線と塗りを同時に表示すれば完成図になり、どちらかを隠せば片方だけ編集できます。元絵は初期状態では非表示です。元絵を見るときは上のベクターレイヤーを隠してください。
 
-In the image preview, choose **SVG (standard)** for the existing paths or **SVG (layered)** to keep vector lines, vector fills (palette A or B), and the original raster in one file. The save panel lists the layers from top to bottom. Toggle the vector layers to work on an individual part. Hide them and show the raster to inspect the input pixels. The embedded original increases file size.
+In the image preview, choose **SVG (outlines)** for the existing paths or **SVG (variable width)** to keep vector lines, vector fills (palette A or B), and the original raster in one file. The save panel lists the layers from top to bottom. Toggle the vector layers to work on an individual part. Hide them and show the raster to inspect the input pixels. The embedded original increases file size.
 
 Inkscapeでは、細長く枝分かれのない線はパスエフェクトの幅ハンドルで途中の太さを変えられます。交差線やベタ面は輪郭のノードを編集します。線幅は画像からの推定値です。フキダシ、文字、看板も元絵の一部として残ります。変換は端末内で完結します。
 

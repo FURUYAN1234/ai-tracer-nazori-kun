@@ -733,15 +733,16 @@
         : t('保存寸法は ' + size + ' です。', 'The output size is ' + size + '.');
     const format = $('export-type').value;
     if (format === 'layered-svg') {
-      $('export-help').textContent = mode === 'ink'
+      const layers = mode === 'ink'
         ? t('上から、線（ベクター）・元絵（ラスター、初期は非表示）の2レイヤーです。', 'Two layers, top to bottom: vector lines, then the original raster (initially hidden).')
         : t('上から、線（ベクター）・塗り（ベクター）・元絵（ラスター、初期は非表示）の3レイヤーです。', 'Three layers, top to bottom: vector lines, vector fills, then the original raster (initially hidden).');
+      $('export-help').textContent = t('Inkscapeで、中心線を取れた線を曲げたり、途中の太さを変えたりできます。', 'In Inkscape, bend a fitted stroke or change its width at one point. ') + layers;
       return;
     }
     if (format === 'svg') {
       $('export-help').textContent = mode === 'ink'
-        ? t('線の輪郭を保存します。', 'Saves the traced line outlines.')
-        : t('選んだ配色と線の輪郭を標準SVGで保存します。', 'Saves the selected fills and line outlines as a standard SVG.');
+        ? t('線の太細を輪郭として保存します。形を直すときは輪郭の点を動かします。', 'Preserves thick and thin lines as outlines. Move outline nodes to edit their shape.')
+        : t('選んだ配色と線の太細を、塗りと輪郭のパスで保存します。', 'Saves the selected colors and the thick and thin parts of each line as filled paths.');
       return;
     }
     $('export-help').textContent = t(mode === 'source' ? '元絵は PNG で保存できます。'
