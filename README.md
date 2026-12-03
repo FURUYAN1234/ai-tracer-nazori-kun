@@ -1,7 +1,7 @@
 # AI Tracer Nazori-kun / AIトレーサー なぞり君
 
 [![Open the web app / Webアプリを開く](docs/assets/button-open.png)](https://furuyan1234.github.io/ai-tracer-nazori-kun/)
-<a href="https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.3.0.zip"><img src="docs/assets/button-download-zip.png" alt="Download the v0.3.0 source ZIP / v0.3.0のソースZIPをダウンロード" width="232" height="53"></a>
+<a href="https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.3.1.zip"><img src="docs/assets/button-download-zip.png" alt="Download the v0.3.1 source ZIP / v0.3.1のソースZIPをダウンロード" width="232" height="53"></a>
 [![Download the bilingual manual PDF / 日英操作マニュアルPDFをダウンロード](docs/assets/button-manual.png)](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/releases/latest/download/nazori-kun-manual.pdf)
 [![Download the Nazori-kun skill ZIP / なぞり君専用スキルをダウンロード](https://img.shields.io/badge/ZIP-Nazori--kun%20Skill%20%2F%20専用スキル-804376?style=for-the-badge)](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/releases/latest/download/nazori-kun-skill.zip)
 [![Read the illustrated note guide / noteの画像付き解説を読む](https://img.shields.io/badge/note-Illustrated%20Guide%20%2F%20画像付き解説-804376?style=for-the-badge)](https://note.com/happy_duck780/n/n75301de9493a)
@@ -17,7 +17,7 @@ The browser runs the entire drawing pipeline locally with explicit algorithms an
 ### Windows launcher / Windowsのバッチ起動
 
 1. Install [Node.js](https://nodejs.org/) 22.15 or later. / [Node.js](https://nodejs.org/) 22.15以降をインストールします。
-2. [Download the v0.3.0 source ZIP / v0.3.0のソースZIPをダウンロード](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.3.0.zip) and choose **Extract All**. / ZIPを保存して右クリックし、 **すべて展開** を選びます。
+2. [Download the v0.3.1 source ZIP / v0.3.1のソースZIPをダウンロード](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.3.1.zip) and choose **Extract All**. / ZIPを保存して右クリックし、 **すべて展開** を選びます。
 3. Double-click `start_nazori.bat` in the extracted folder. The launcher checks the official GitHub release, verifies updated files, and opens the app at `http://127.0.0.1:8000/`. It also starts a local MCP endpoint. / 展開先の `start_nazori.bat` をダブルクリックします。公式GitHubの最新版を確認し、更新ファイルを検証してからブラウザーで `http://127.0.0.1:8000/` を開きます。同時にローカルMCPの接続先が立ち上がります。
 4. Keep the console open while using the local app. Press Ctrl+C there to stop. If an update fails, the launcher uses a working version. / 使用中は起動ウィンドウを開いたままにします。終了はそのウィンドウでCtrl+Cです。更新に失敗した場合は、起動できる版を使います。
 
@@ -131,7 +131,7 @@ Choose PSD (raster ink) when you want to paint on raster layers. Use the separat
 
 The built-in kite maker is shown in its save panel and after opening the exported PSD in Photoshop. The second image contains the original PSD render and explains the layer list. / 付属の「凧職人」を画像プレビューから保存し、Photoshopで開きました。2枚目は保存したPSDの初期表示と、レイヤーの内訳です。
 
-[![Kite maker in the PSD save panel / 凧職人をベクターのペン線付きPSDとして保存](docs/assets/vector-psd-save.png)](docs/assets/vector-psd-save.png)
+[![Kite maker in the PSD save panel / 凧職人をベクターのペン線付きPSDとして保存](docs/assets/vector-psd-save-v031.png)](docs/assets/vector-psd-save-v031.png)
 [![Kite-maker PSD layers and initial view / 凧職人のPSDを開いた初期表示とレイヤー](docs/assets/vector-psd-layers.png)](docs/assets/vector-psd-layers.png)
 
 [View a demonstration that moves the ink while keeping the fills in place / 塗りを残して線だけを動かした実演画像](docs/assets/vector-psd-ink-moved.png)
@@ -301,6 +301,10 @@ Set `includeVectorPsd: true` on `nazori_trace_png` to also save `trace-vector-pe
 - [GitHub](https://github.com/FURUYAN1234/clip-drop) · [note](https://note.com/happy_duck780/n/n8a38199a75db)
 
 ## ChangeLog / 更新履歴
+
+### v0.3.1 (2026-12-03)
+
+- **[Image export / 画像保存](#paint-on-separate-layers-in-a-psd--psdで色を編集する)** Choose PNG, either PSD format, SVG, or coordinate JSON in Image preview. Raster PSD keeps the selected palette and its layer visibility. The line-art result opens on white paper and keeps the recovered colors in a hidden folder. / PNG、2種類のPSD、SVG、座標JSONを画像プレビューの保存形式から選びます。ラスターPSDは選んだ配色とレイヤーの表示設定を引き継ぎます。線画では白地で開き、復元した色は非表示フォルダーに残ります。
 
 ### v0.3.0 (2026-12-02)
 

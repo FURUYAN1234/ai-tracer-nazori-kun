@@ -205,7 +205,7 @@ def build():
     m.section("塗り・用紙・元絵を見比べる", "ペン線の下の「塗り（色別）」を開くと、色ごとのラスターレイヤーを編集できます。フォルダーごと表示を切ることもできます。選んだ配色と、非表示にした色も保存に反映されます。「元絵」は非表示で、最下段に用紙があります。白黒原稿には色別の塗りがありません。")
     m.paragraph("同じプルダウンから「PSD（ラスターのペン線）」も選べます。ローカルMCPでは includeVectorPsd を true にすると、通常の出力に trace-vector-pen.psd を追加します。")
 
-    m.screenshot("vector-psd-save.png", "付属の「凧職人」で設定を選んだ保存画面。", limit=206)
+    m.screenshot("vector-psd-save-v031.png", "付属の「凧職人」で設定を選んだ保存画面。", limit=206)
 
     m.language = "en"
     m.start("Open a PSD with vector ink", "SEPARATE COLOR FILLS AND VECTOR INK")

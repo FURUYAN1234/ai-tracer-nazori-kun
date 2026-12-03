@@ -1,4 +1,4 @@
-# AI Tracer Nazori-kun v0.3.0 Technical Report
+# AI Tracer Nazori-kun v0.3.1 Technical Report
 
 December 2, 2026 · FURU
 
@@ -43,11 +43,13 @@ PNG provides a composite. PSD contains transparent ink, separate layers for assi
 
 The local MCP server supports standard input and output and authenticated Streamable HTTP through the Windows launcher. It accepts PNGs from a designated workspace and writes PNG, PSD, SVG, and coordinate JSON to a new directory under that workspace. The Windows batch launcher checks the official GitHub release and verifies files against the commit referenced by its tag before installing them. If the update fails, it uses a working version. The HTTP listener binds to 127.0.0.1 and requires a token generated at launch for MCP requests.
 
-### Painting-ready PSDs
+### Raster PSD from Image preview
 
-The comparison view offers two exports, Paint from line art and Touch up the current palette. Both place an empty raster layer directly below the locked ink. PSD section dividers group the recovered colors in a folder. The line art preset hides that folder and writes a white-paper line art composite. The touch-up preset uses palette A or B and retains the visibility of each recovered color layer. Edits on the separate painting layer remain intact when the color folder is shown again.
+In v0.3.1, Image preview offers raster and vector ink PSDs. A raster PSD from Palette A or B places separate color fills between ink and paper and preserves the selected palette and each fill's visibility. A raster PSD from the line-art view opens as ink on white paper. For color artwork, the Color fills folder is present with its visibility disabled. Monochrome exports omit the empty folder.
 
-The encoder marks the painting layer in the PSD layer-state and layer-selection resources. Preview-size and original-size exports call the same layer builder. Export visibility is scoped to the resulting PSD and preserves the source, palette, and history in the project.
+Original-size and preview-size exports share the folder builder. Export visibility is recorded in the PSD while the project retains its source, palette, and history. Users can add painting layers in the editor. Through v0.3.0, two dedicated buttons added a transparent working layer automatically.
+
+Browser export and binary readback of the built-in Kite maker found 34 color layers retained in the hidden folder and a grayscale line-art composite. A 1361×1700 test input exported at original size with Palette B and retained the hidden state of one individual fill.
 
 ### Vector ink and grouped fills in PSD
 
