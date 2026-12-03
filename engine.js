@@ -465,39 +465,26 @@
     ];
   }
 
-  function makePaintingPsd(ink, layout, assignments, roles, preset, byteLimit) {
-    if (preset !== 'recolor' && preset !== 'touchup') throw new Error('PSDの用途が不明です。');
-    const recolor = preset === 'recolor';
-    const base = makeLayers(ink, layout, assignments, roles, byteLimit);
+  function colorFillFolder(base, hidden = false) {
     const colors = base.slice(1, -1);
     const empty = { top: 0, left: 0, width: 0, height: 0, pixels: new Uint8Array(0) };
-    const work = { ...empty, name: recolor ? 'Paint' : 'Touch-up', label: recolor ? '彩色' : '加筆' };
-    const group = colors.length ? [
-      { ...empty, name: 'Traced colors', label: 'トレス色', divider: 2, hidden: recolor },
+    return colors.length ? [
+      { ...empty, name: 'Color fills', label: '塗り（色別）', divider: 2, hidden },
       ...colors,
       { ...empty, name: '</Layer group>', label: '</Layer group>', divider: 3 },
     ] : [];
-    const palette = recolor ? {} : Object.fromEntries(roles.filter(role => !role.hidden).map(role => [role.id, role.hex]));
-    return {
-      stack: [{ ...base[0], locked: true }, work, ...group, base.at(-1)],
-      flat: paint(ink, layout, assignments, palette),
-      activeLayer: 1,
-    };
+  }
+
+  function rasterPsdLayers(base, hideColors) {
+    return [base[0], ...colorFillFolder(base, hideColors), base.at(-1)];
   }
 
   function makeVectorPsd(image, base, flat, contours) {
     const { width, height } = image;
-    const colors = base.slice(1, -1);
-    const empty = { top: 0, left: 0, width: 0, height: 0, pixels: new Uint8Array(0) };
-    const folder = colors.length ? [
-      { ...empty, name: 'Color fills', label: '塗り（色別）', divider: 2 },
-      ...colors,
-      { ...empty, name: '</Layer group>', label: '</Layer group>', divider: 3 },
-    ] : [];
     const pen = { ...base[0], label: '線（ベクター）', penContours: contours };
     const original = { name: 'Original', label: '元絵', top: 0, left: 0, width, height, hidden: true,
       pixels: image.sourceRgba ?? image.rgba };
-    return { stack: [pen, ...folder, original, base.at(-1)], flat, activeLayer: 0 };
+    return { stack: [pen, ...colorFillFolder(base), original, base.at(-1)], flat, activeLayer: 0 };
   }
 
   function contourPathData(shapes) {
@@ -583,7 +570,7 @@
   }
 
   const engine = { segment, regionAt, resolveColors, paint, traceInk, rebuildInk, inkTimeline, traceWeight, inkCrossSection, stylizeInk,
-    inspectRaster, sampleColors, swatchHex, makeLayers, makePaintingPsd, makeVectorPsd, makeSvg, contourPathData, svgColorPaths };
+    inspectRaster, sampleColors, swatchHex, makeLayers, rasterPsdLayers, makeVectorPsd, makeSvg, contourPathData, svgColorPaths };
   if (typeof module !== 'undefined' && module.exports) module.exports = engine;
   else root.KomaEngine = engine;
 })(globalThis);

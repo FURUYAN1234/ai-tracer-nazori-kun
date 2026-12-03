@@ -6,7 +6,7 @@ const engine = self.KomaEngine;
 const raster = self.NazoriRaster;
 const limits = { edges: 1_500_000, regions: 150_000, layerBytes: 240 * 1024 * 1024 };
 
-self.onmessage = async ({ data: { file, originalWidth, originalHeight, panel, roles, threshold, pen, strength, mode, type, paintingPreset } }) => {
+self.onmessage = async ({ data: { file, originalWidth, originalHeight, panel, roles, threshold, pen, strength, mode, type, variant } }) => {
   try {
     const { width, height } = await raster.inspectFile(file);
     if (!raster.canExportOriginal(width, height)) throw new Error('元寸保存は1,600万画素以下です。');
@@ -57,9 +57,10 @@ self.onmessage = async ({ data: { file, originalWidth, originalHeight, panel, ro
       blob = new Blob([engine.makeSvg(shape, paths, [])], { type: 'image/svg+xml' });
     } else {
       const layout = engine.segment(image, threshold, edits.barriers, limits.regions);
-      const assignments = mode === 'ink' ? new Map() : engine.resolveColors(layout, edits.markers, panel.sourceRoles);
-      const selected = mode === 'ink' ? [] : roles.map(role => ({ ...role, hex: role[mode] }));
-      const colors = Object.fromEntries(selected.filter(role => !role.hidden).map(role => [role.id, role.hex]));
+      const colorMode = mode === 'ink' && type === 'psd' ? variant : mode;
+      const assignments = colorMode === 'ink' ? new Map() : engine.resolveColors(layout, edits.markers, panel.sourceRoles);
+      const selected = colorMode === 'ink' ? [] : roles.map(role => ({ ...role, hex: role[colorMode] }));
+      const colors = mode === 'ink' ? {} : Object.fromEntries(selected.filter(role => !role.hidden).map(role => [role.id, role.hex]));
       if (type === 'svg') {
         const paths = pen === 'original' ? contours : engine.traceInk(styled, 192, limits.edges);
         const stack = engine.makeLayers(styled, layout, assignments, selected, limits.layerBytes);
@@ -72,11 +73,10 @@ self.onmessage = async ({ data: { file, originalWidth, originalHeight, panel, ro
         const { stack, flat, activeLayer } = engine.makeVectorPsd({ ...image, ...source }, base, rendered, paths);
         blob = new Blob(self.KomaPSD(shape, stack, flat, activeLayer), { type: 'image/vnd.adobe.photoshop' });
       } else if (type === 'psd') {
-        const { stack, flat, activeLayer } = paintingPreset
-          ? engine.makePaintingPsd(styled, layout, assignments, selected, paintingPreset, limits.layerBytes)
-          : { stack: engine.makeLayers(styled, layout, assignments, selected, limits.layerBytes),
-            flat: engine.paint(styled, layout, assignments, colors) };
-        blob = new Blob(self.KomaPSD(shape, stack, flat, activeLayer), { type: 'image/vnd.adobe.photoshop' });
+        const base = engine.makeLayers(styled, layout, assignments, selected, limits.layerBytes);
+        const stack = engine.rasterPsdLayers(base, mode === 'ink');
+        const flat = engine.paint(styled, layout, assignments, colors);
+        blob = new Blob(self.KomaPSD(shape, stack, flat), { type: 'image/vnd.adobe.photoshop' });
       } else {
         ctx.putImageData(new ImageData(engine.paint(styled, layout, assignments, colors), image.width, image.height), 0, 0);
         blob = await surface.convertToBlob({ type: 'image/png' });

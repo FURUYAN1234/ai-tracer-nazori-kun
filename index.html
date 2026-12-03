@@ -9,17 +9,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AIトレーサー なぞり君</title>
   <link rel="stylesheet" href="style.css">
-  <script defer src="contour-fit.js?v=0.3.0"></script>
-  <script defer src="engine.js?v=0.3.0"></script>
-  <script defer src="layered-svg.js?v=0.3.0"></script>
+  <script defer src="contour-fit.js?v=0.3.1"></script>
+  <script defer src="engine.js?v=0.3.1"></script>
+  <script defer src="layered-svg.js?v=0.3.1"></script>
   <script defer src="psd.js?v=6a53120f815d"></script>
   <script defer src="raster-source.js"></script>
-  <script defer src="locale.js?v=0.3.0"></script>
-  <script defer src="app.js?v=0.3.0"></script>
+  <script defer src="locale.js?v=0.3.1"></script>
+  <script defer src="app.js?v=0.3.1"></script>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><strong>AIトレーサー なぞり君</strong><span class="version">v0.3.0</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><strong>AIトレーサー なぞり君</strong><span class="version">v0.3.1</span></div>
     <button id="import" class="ink-button" type="button">画像を取り込む</button>
     <div class="toolbar">
       <small id="project-saves">原稿・配色・ペン設定を保存して、続きから開けます。</small>
@@ -123,25 +123,6 @@
         </section>
       </div>
       <div id="view" class="views"></div>
-      <section id="painting-export" class="painting-export" aria-labelledby="painting-heading" hidden>
-        <div class="painting-heading">
-          <h2 id="painting-heading">塗り直し用PSDを保存</h2>
-          <span id="painting-dimensions"></span>
-        </div>
-        <div class="painting-actions">
-          <button id="painting-recolor" class="ink-button" type="button">線画から塗る</button>
-          <button id="painting-touchup" type="button">今の配色に加筆</button>
-          <label id="painting-variant-control" hidden>配色
-            <select id="painting-variant">
-              <option value="a">配色 A</option>
-              <option value="b">配色 B</option>
-            </select>
-          </label>
-        </div>
-        <p class="hint">クリスタではPSDを開き、ペンの下の「彩色」または「加筆」を選びます。</p>
-        <p id="painting-feedback" class="hint" role="status" hidden></p>
-        <button id="painting-preview" type="button" hidden></button>
-      </section>
       <section id="export-page" aria-labelledby="export-heading" hidden>
         <div class="preview-heading">
           <button id="close-export" type="button"></button>
@@ -154,12 +135,12 @@
             <div class="export-controls">
               <div>
                 <label for="export-type">保存形式</label>
-                <select id="export-type">
+                <select id="export-type" aria-describedby="export-help">
                   <option value="png">PNG</option>
                   <option value="svg">SVG（輪郭）</option>
                   <option value="layered-svg">SVG（可変幅・筆圧風）</option>
-                  <option value="psd">PSD</option>
-                  <option value="vector-psd">PSD（色別の塗り＋ベクターのペン線）</option>
+                  <option value="psd">PSD（ラスターのペン線）</option>
+                  <option value="vector-psd">PSD（ベクターのペン線）</option>
                   <option value="json">座標JSON</option>
                 </select>
               </div>
