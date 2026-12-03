@@ -56,15 +56,15 @@ For a color result, select a palette swatch, choose a replacement color, and cli
 
 ## Pick an image, then a format / 画像を選び、保存形式を指定する
 
-Open a thumbnail from **画像一覧**, or use **保存…** above an image in the workspace. Confirm the selected image in **画像プレビュー**, choose **保存形式**, and press **保存**. To export only the line art of a color original, open **元絵と線画** and select the line art. For a PSD with color layers, select the color result or the desired palette. / **画像一覧** のサムネイルか、作業画面で絵の上にある **保存…** を押します。**画像プレビュー** で対象を確かめ、**保存形式** を選んで **保存**。カラー原稿の線画だけを保存するなら **元絵と線画** から線画を、色レイヤー付きPSDなら色付きのトレス結果や配色を選びます。
+Open a thumbnail from **画像一覧**, or use **保存…** above an image in the workspace. Confirm the selected image in **画像プレビュー**, choose **保存形式**, and press **保存**. To export only the line art of a color original, open **元絵と線画** and select the line art. To open a PSD with the colors already visible, select the color result or the desired palette. / **画像一覧** のサムネイルか、作業画面で絵の上にある **保存…** を押します。**画像プレビュー** で対象を確かめ、**保存形式** を選んで **保存**。カラー原稿の線画だけを保存するなら **元絵と線画** から線画を、色を表示した状態でPSDを開くには、色付きのトレス結果や配色を選びます。
 
 ![Image list with original and result thumbnails / 画像一覧で原稿と作業後の絵を選ぶ](docs/assets/image-list.jpg)
 
 | Format / 形式 | Use / 使い分け |
 | --- | --- |
 | PNG | Share the selected image, or save the original as PNG. / 選んだ絵を表示・共有したいとき。元絵の保存にも使います。 |
-| PSD (separate color fills + vector ink) / PSD（色別の塗り＋ベクターのペン線） | Move the pen contour as a Photoshop shape, work on each raster fill, and compare it with the hidden original. / Photoshopでペン線の輪郭を動かし、色ごとのラスター塗りを編集できます。非表示の元絵と見比べられます。 |
-| PSD | Edit ink, individual color layers, and paper in Photoshop or a compatible editor. Layer visibility is preserved. / Photoshopなどでペン線・色別レイヤー・用紙を編集したいとき。色レイヤーの表示状態も保持します。 |
+| PSD (vector ink) / PSD（ベクターのペン線） | Move the pen contour as a Photoshop shape, work on each raster fill, and compare it with the hidden original. / Photoshopでペン線の輪郭を動かし、色ごとのラスター塗りを編集できます。非表示の元絵と見比べられます。 |
+| PSD (raster ink) / PSD（ラスターのペン線） | Edit ink, individual color layers, and paper in Photoshop or a compatible editor. Layer visibility is preserved. / Photoshopなどでペン線・色別レイヤー・用紙を編集したいとき。色レイヤーの表示状態も保持します。 |
 | SVG | Scale the result or edit the shapes in a vector editor. Color areas and ink outlines are saved as vector paths. / 絵を拡大したいときや、ベクター編集ソフトで色面・線の輪郭を調整したいとき。 |
 | SVG (variable width) / SVG（可変幅・筆圧風） | Save editable vector lines above vector fills and an initially hidden copy of the original raster. The line-art view exports lines and the original only. / 配色A/Bから保存すると上から「線・塗り・元絵」、線画から保存すると「線・元絵」になります。 |
 | Coordinate JSON / 座標JSON | Send outlines, replay order and color assignments to another program. The schema is nazori-coordinates/1; pixel coordinates start in the top left. / 自作の再生ツールや変換スクリプトに輪郭・再生順・色の割り当てを渡したいとき。左上が原点で、単位はピクセルです。 |
@@ -113,26 +113,21 @@ The comparison uses the same coordinates in two saved SVGs. Both export modes fi
 
 Download the skill ZIP above and extract the `nazori-kun` folder into your agent's skills directory. It contains one `SKILL.md` with guidance for choosing exports, inspecting results and using local MCP. The app works independently of the skill. / 上のスキルZIPを展開し、`nazori-kun` フォルダーを使っているAIエージェントのスキル置き場にコピーします。同梱の `SKILL.md` に、保存形式の選び方、結果の確認、ローカルMCPの使い方を記載しています。アプリを手動で使う場合は導入不要です。
 
-### PSD ready for painting / 塗り直し用PSD
+### Paint on separate layers in a PSD / PSDで色を編集する
 
-Run **トレスする** (Trace), then look below the comparison for **塗り直し用PSDを保存**. Each button starts one PSD download. The line-art view has the same shortcuts. / 原稿をトレスし、比較画像の下にある **塗り直し用PSDを保存** を使います。一度押すとPSDの保存が始まります。「元絵と線画」の画面からも使えます。
+Open the chosen result with **Save… / 保存…** and select **PSD (raster ink) / PSD（ラスターのペン線）**. A line-art export opens with ink on white paper. For color artwork, reveal the **Color fills / 塗り（色別）** folder to see the recovered colors. A Palette A or B export opens with that palette and the current visibility of each fill. / 保存したい画像の **保存…** を押し、**PSD（ラスターのペン線）** を選びます。線画のPSDは白地に線を表示して開きます。カラー原稿で復元した色を参照するには **塗り（色別）** フォルダーを表示します。配色A・Bの画像を保存したPSDでは、選んだ配色と色別レイヤーの表示状態を引き継ぎます。
 
-| Button / ボタン | What opens in the editor / 開いたときの状態 |
-| --- | --- |
-| Paint from line art / 線画から塗る | White paper, locked ink, and an empty **彩色** (Paint) layer directly below the ink. Reveal the **トレス色** folder for a color reference. / 白い用紙を表示し、ロックしたペン線の直下に透明な **彩色** レイヤーを作ります。復元した色を参考にするときは、非表示の **トレス色** フォルダーを表示します。 |
-| Touch up the current palette / 今の配色に加筆 | The **トレス色** folder retains the chosen palette and each color layer's visibility. Use the empty **加筆** (Touch-up) layer to repaint a jacket or add a shadow. / 選んだ配色と色別レイヤーの表示設定を引き継ぎます。服の塗り替えや影の描き足しは、透明な **加筆** レイヤーで行います。 |
+In CLIP STUDIO PAINT or Photoshop, open the PSD with **File → Open**. To repaint a jacket or add a shadow, add a layer directly below **ペン** and above the color folder. Hide the color folder if you want to start from white paper. / クリスタまたはPhotoshopで **ファイル → 開く** からPSDを開きます。服を塗り替えたり影を足したりする場合は、**ペン** の下、色フォルダーの上にレイヤーを追加します。白地から塗る場合は色フォルダーを非表示にします。
 
-Use **File → Open** in CLIP STUDIO PAINT or Photoshop. In CLIP STUDIO PAINT, select **彩色** or **加筆** directly below **ペン**. Photoshop uses the initial selection stored in the PSD. Unlock **ペン** to edit the ink itself. / クリスタまたはPhotoshopで **ファイル → 開く** を使います。クリスタでは **ペン** の直下の **彩色** または **加筆** を選びます。PhotoshopではPSDに記録した作業レイヤーが選ばれます。線そのものを直すときは **ペン** のロックを外します。
-
-The A/B comparison offers a palette selector. Monochrome traces offer Paint from line art. When original-size processing fails, a message and a preview-size save button appear. / 配色A・Bの比較画面では保存する配色を選べます。白黒原稿では **線画から塗る** を使います。元寸処理に失敗した場合は、理由と **プレビュー寸法で保存** ボタンが表示されます。
+For monochrome artwork, save the line art the same way. If original-size processing fails, choose **Preview size / プレビュー寸法** in the same panel and save again. / 白黒原稿でも同じ手順で線画を保存できます。元寸保存に失敗した場合は、同じ画面の **保存サイズ** で **プレビュー寸法** を選んで保存し直せます。
 
 ### PSD with editable pen contours / ベクターのペン線を収めたPSD
 
-Trace an image and choose a result in **画像プレビュー** (Image preview). In **保存形式** (Format), select **PSD (separate color fills + vector ink) / PSD（色別の塗り＋ベクターのペン線）**, select Palette A or B for a color result, and save. Open the PSD in Photoshop, select the pen shape, then use the Direct Selection Tool to move its contour nodes. / 原稿をトレスして **画像プレビュー** を開き、**保存形式** で **PSD（色別の塗り＋ベクターのペン線）** を選びます。カラーの場合は使いたい配色AまたはBの結果を保存します。PhotoshopでPSDを開き、ペン線のシェイプを選ぶと、ダイレクト選択ツールで輪郭の点を動かせます。
+Trace an image and choose a result in **画像プレビュー** (Image preview). In **保存形式** (Format), select **PSD (vector ink) / PSD（ベクターのペン線）**, select Palette A or B for a color result, and save. Open the PSD in Photoshop, select the pen shape, then use the Direct Selection Tool to move its contour nodes. / 原稿をトレスして **画像プレビュー** を開き、**保存形式** で **PSD（色別の塗り＋ベクターのペン線）** を選びます。カラーの場合は使いたい配色AまたはBの結果を保存します。PhotoshopでPSDを開き、ペン線のシェイプを選ぶと、ダイレクト選択ツールで輪郭の点を動かせます。
 
 The visible **Lines (vector) / 線（ベクター）** shape sits above the **Color fills / 塗り（色別）** folder. Expand it to edit independently named raster fills. Toggle the folder to hide all fills. The PSD retains the selected palette and each fill’s visibility. It also embeds the matching **Original / 元絵** raster with visibility off, and the paper remains at the bottom. A monochrome trace has no color-fill layers. / 表示状態の **線（ベクター）** の下に **塗り（色別）** フォルダーがあり、開くと色ごとのラスターレイヤーを編集できます。フォルダーの表示を切ると、塗り全体を隠せます。選んだ配色と色ごとの表示状態を引き継ぎ、同じ原稿の **元絵** は非表示で収録します。最下段は用紙です。白黒原稿には色別の塗りを作りません。
 
-Choose the existing PSD format or the painting presets when you want to paint on raster layers. Use the separate variable-width SVG to change widths along the centreline of recovered strokes in Inkscape. / ラスターの筆で塗り直すときは、従来のPSDや塗り直し用の保存ボタンを使います。復元した線の中心に沿って太さを変えるときは、可変幅SVGをInkscapeで開きます。
+Choose PSD (raster ink) when you want to paint on raster layers. Use the separate variable-width SVG to change widths along the centreline of recovered strokes in Inkscape. / ラスターの筆で塗り直すときは「PSD（ラスターのペン線）」を選びます。復元した線の中心に沿って太さを変えるときは、可変幅SVGをInkscapeで開きます。
 
 The built-in kite maker is shown in its save panel and after opening the exported PSD in Photoshop. The second image contains the original PSD render and explains the layer list. / 付属の「凧職人」を画像プレビューから保存し、Photoshopで開きました。2枚目は保存したPSDの初期表示と、レイヤーの内訳です。
 

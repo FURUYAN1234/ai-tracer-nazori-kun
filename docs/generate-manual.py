@@ -130,7 +130,7 @@ def build():
     m.link("Windows向けZIPをダウンロード", GIT + "/archive/refs/tags/v" + VERSION + ".zip")
     m.section("最初の一枚", "起動時のカラー作例「凧職人」で「トレスする」を押します。白黒の作例は「画像一覧」で「時計職人」を選び、「作業画面で開く」を押します。手持ちの画像は上部の「画像を取り込む」からPNG・JPEG・WebPを選びます。複数枚も読み込めます。")
     m.screenshot("image-list.jpg", "画像一覧で元絵と作業後を確認。サムネイルを押すと画像プレビューを開きます。", limit=180)
-    m.section("このマニュアルの内容", "2 原稿とペンタッチ／3 描画の再生と色の調整／4 書き出し／5 塗り直し用PSD／6 作業の再開・API設定・MCP／13 編集用SVG／17 ベクターのペン線を持つPSD")
+    m.section("このマニュアルの内容", "2 原稿とペンタッチ／3 描画の再生と色の調整／4 書き出し／5 PSDで色を編集する／6 作業の再開・API設定・MCP／13 編集用SVG／17 ベクターのペン線を持つPSD")
 
     m.start("原稿を選んでトレスする", "原稿とペンタッチ")
     m.section("カラー原稿と白黒原稿", "カラー原稿では、ペン入れの後に筆へ切り替わり、元絵から拾った色を塗ります。白黒原稿は線画まで進みます。処理が終わると、元絵と作業後の絵が横に並びます。")
@@ -150,12 +150,12 @@ def build():
     m.section("PNG と PSD", "PNGは完成した画像の表示や共有に使います。元絵の保存もPNGです。PSDはペン・色別・用紙のレイヤーを分けて保ち、Photoshopなどで編集するときに使います。")
     m.section("SVG と座標JSON", "SVGは拡大やベクター編集用です。色面とペンの輪郭をパスとして保存します。座標JSON（nazori-coordinates/1）は描画の輪郭・再生順・色の割り当てを他のプログラムに渡す形式です。左上が原点で、単位はピクセルです。")
 
-    m.start("線画の下に塗り始める", "塗り直し用PSD")
-    m.paragraph("原稿をトレスすると、比較画像の下に「塗り直し用PSDを保存」が表示されます。「元絵と線画」からも使えます。用途に合うボタンを押すと、PSDのダウンロードが始まります。")
-    m.section("線画から塗る", "ペン線と白い用紙を表示し、ペン線のすぐ下に透明な「彩色」レイヤーを追加します。復元した色は、最初は非表示の「トレス色」フォルダーに残ります。塗りながら元の色を参考にしたいときは、フォルダーの表示を戻します。白黒原稿にも使えます。")
-    m.section("今の配色に加筆", "現在の配色と色別レイヤーの表示設定を引き継ぎます。「配色 AとBを比べる」を開いている場合は、保存する配色を選びます。服だけを塗り替えたいときや影を描き足したいときは、ペン線の下、トレス色の上にある「加筆」レイヤーを使います。")
-    m.section("クリスタとPhotoshopで開く", "「ファイル → 開く」でPSDを選びます。クリスタではレイヤーパレットで「ペン」の下にある「彩色」または「加筆」を選びます。PhotoshopではPSDに記録した作業レイヤーが選ばれます。「ペン」はロックされています。線そのものを直すときはロックを外します。")
-    m.section("保存寸法を確認する", "ボタンの上に保存寸法が表示されます。元寸に対応する原稿は元寸が優先されます。元寸処理が上限に達したときは、理由を確認し「プレビュー寸法で保存」を押します。")
+    m.start("PSDで色を編集する", "ラスターのペン線")
+    m.paragraph("トレス結果や線画の「保存…」を押し、画像プレビューの「保存形式」で「PSD（ラスターのペン線）」を選びます。")
+    m.section("白地から塗る", "「元絵と線画」の線画を保存します。カラー原稿の色は、非表示の「塗り（色別）」フォルダーに入ります。参考にしたいときはフォルダーを表示します。白黒原稿も同じ手順で保存します。")
+    m.section("今の色を引き継ぐ", "配色AまたはBの画像を保存すると、その配色と色別レイヤーの表示状態を引き継ぎます。服を塗り替えたり影を足したりするときは、「ペン」の下、色フォルダーの上にレイヤーを追加します。")
+    m.section("クリスタとPhotoshopで開く", "「ファイル → 開く」でPSDを選びます。白地から塗り始めたい場合は「塗り（色別）」フォルダーを非表示にでき、残したい色は個別に表示できます。")
+    m.section("保存寸法を確認する", "保存画面に寸法が表示され、元寸に対応する原稿は元寸が優先されます。元寸で処理できない場合は、同じ画面で「プレビュー寸法」を選んで保存し直します。")
 
     m.start("作業の再開と外部ツール連携", "プロジェクト・API設定・MCP")
     m.section("続きから開く", "「プロジェクトを保存」で、原稿・配色・ペン・速度などをまとめます。元寸保存できる原稿は圧縮原本も入ります。上限は85 MiBです。「プロジェクトを開く」で再開できます。「同じ設定で原稿を差し替え」で別原稿にもペン設定を使えます。")
@@ -200,20 +200,20 @@ def build():
     m.language = "ja"
     m.start("ベクターのペン線を持つPSDを開く", "色別の塗り＋ベクターのペン線")
     m.bookmark("日本語 | ベクターのペン線を持つPSD", "vector-psd-ja")
-    m.section("保存する", "原稿をトレスして「画像プレビュー」を開きます。カラーでは配色AまたはBの結果を選び、「保存形式」で「PSD（色別の塗り＋ベクターのペン線）」を指定して保存します。")
+    m.section("保存する", "原稿をトレスして「画像プレビュー」を開きます。カラーでは配色AまたはBの結果を選び、「保存形式」で「PSD（ベクターのペン線）」を指定して保存します。")
     m.section("ペン線の輪郭を調整する", "PhotoshopでPSDを開き、レイヤーパネルの「線（ベクター）」を選びます。ダイレクト選択ツールで輪郭の点を選んで動かします。線の途中の太さを幅ハンドルで変える場合は、可変幅SVGをInkscapeで開きます。")
     m.section("塗り・用紙・元絵を見比べる", "ペン線の下の「塗り（色別）」を開くと、色ごとのラスターレイヤーを編集できます。フォルダーごと表示を切ることもできます。選んだ配色と、非表示にした色も保存に反映されます。「元絵」は非表示で、最下段に用紙があります。白黒原稿には色別の塗りがありません。")
-    m.paragraph("通常のPSDと「線画から塗る」「今の配色に加筆」も使えます。ローカルMCPでは includeVectorPsd を true にすると、通常の出力に trace-vector-pen.psd を追加します。")
+    m.paragraph("同じプルダウンから「PSD（ラスターのペン線）」も選べます。ローカルMCPでは includeVectorPsd を true にすると、通常の出力に trace-vector-pen.psd を追加します。")
 
     m.screenshot("vector-psd-save.png", "付属の「凧職人」で設定を選んだ保存画面。", limit=206)
 
     m.language = "en"
     m.start("Open a PSD with vector ink", "SEPARATE COLOR FILLS AND VECTOR INK")
     m.bookmark("English | Vector ink PSD", "vector-psd-en")
-    m.section("Save the trace", "Trace the artwork and open Image preview. Select the desired Palette A or B result for color artwork. In File format, select PSD (separate color fills + vector ink) and save.")
+    m.section("Save the trace", "Trace the artwork and open Image preview. Select the desired Palette A or B result for color artwork. In File format, select PSD (vector ink) and save.")
     m.section("Edit the pen contour", "Open the file in Photoshop, select the Lines (vector) shape in the Layers panel, then move contour points with the Direct Selection Tool. To adjust widths using centreline handles, open the separate variable-width SVG in Inkscape.")
     m.section("Read the layer stack", "The Color fills folder sits below the pen shape. Open it to edit separate raster layers for the selected palette. Toggle the folder to hide them together. Each fill keeps its visibility. The document embeds the original raster with visibility off and puts paper at the bottom. A monochrome trace has no color-fill layers.")
-    m.paragraph("The regular PSD and both painting presets remain available. With local MCP, set includeVectorPsd to true to add trace-vector-pen.psd to the usual outputs.")
+    m.paragraph("You can also choose PSD (raster ink) from the same menu. With local MCP, set includeVectorPsd to true to add trace-vector-pen.psd to the usual outputs.")
     m.screenshot("vector-psd-layers.png", "The exported kite-maker PSD opened in Photoshop. Labels in the illustration are Japanese.", limit=220)
     m.finish()
 
@@ -230,7 +230,7 @@ def build_english(m):
     m.link("Download the source ZIP", GIT + "/archive/refs/tags/v" + VERSION + ".zip")
     m.section("Trace your first image", "Start with the color Kite maker example and select Trace. Open Watchmaker from the Image library to try monochrome tracing. To use your own artwork, select Import images and choose one or more PNG, JPEG, or WebP files.")
     m.screenshot("image-list.jpg", "Image library with originals and results. Select a thumbnail to preview it. The screenshot shows the Japanese interface.", limit=160)
-    m.section("In this manual", "8 Artwork and pen styles | 9 Replay and palettes | 10 Export | 11 Painting-ready PSDs | 12 Projects, API, and MCP | 14 Variable-width SVG | 18 Vector ink PSD")
+    m.section("In this manual", "8 Artwork and pen styles | 9 Replay and palettes | 10 Export | 11 Editing color in a PSD | 12 Projects, API, and MCP | 14 Variable-width SVG | 18 Vector ink PSD")
 
     m.start("Select and trace your artwork", "ARTWORK AND PEN STYLES")
     m.section("Color and monochrome artwork", "For color artwork, the pen traces the lines first, then the brush fills in colors recovered from the original. Monochrome artwork produces line art. Once tracing finishes, compare the original and the result side by side.")
@@ -250,12 +250,12 @@ def build_english(m):
     m.section("PNG and PSD", "Use PNG to display, share, or save the original image. Use PSD to keep ink, editable color layers, and paper on separate layers in Photoshop or another compatible editor. For layered color exports, select the trace result or Palette A or B.")
     m.section("SVG and coordinate JSON", "SVG saves ink outlines and color shapes as vector paths. Coordinate JSON uses the nazori-coordinates/1 format and records contours, replay order, and color assignments for other programs. Coordinates are in pixels with the origin at the top left.")
 
-    m.start("Paint under the ink layer", "PAINTING-READY PSDS")
-    m.paragraph("After tracing, find Save a painting-ready PSD below the comparison. It is also available in Original and line art. Select the button for the kind of editing you want to do.")
-    m.section("Paint from line art", "The PSD opens with locked ink over white paper. An empty 彩色 (Paint) layer sits directly below the ink. To see the recovered colors as a reference, turn on the hidden トレス色 (Traced colors) folder. This mode also works with monochrome artwork.")
-    m.section("Touch up current palette", "Keep the current palette and layer visibility. In the A/B view, choose which palette to export. Add shadows, highlights, or replacement colors on the 加筆 (Touch-up) layer between the ink and the recovered colors.")
-    m.section("Open in CLIP STUDIO PAINT or Photoshop", "Choose File → Open and select your PSD. In CLIP STUDIO PAINT, select 彩色 (Paint) or 加筆 (Touch-up) directly below ペン (Ink). Photoshop reads the initial layer selection from the PSD. Unlock the ink layer if you need to edit the lines.")
-    m.section("Check the output size", "The output dimensions appear above the buttons. Eligible artwork defaults to original size. If original-size processing reaches a limit, read the message and select Save at preview size.")
+    m.start("Edit color in a PSD", "RASTER INK")
+    m.paragraph("Select Save… on your trace result or line art. In Image preview, choose PSD (raster ink) from the File format menu.")
+    m.section("Start from white paper", "Save the line art from Original and line art. The recovered colors of color artwork stay in a hidden Color fills folder. Reveal that folder to refer to the colors while painting. Monochrome artwork uses the same save steps.")
+    m.section("Keep the current palette", "Save Palette A or B to keep its colors and layer visibility. To repaint a jacket or add a shadow, create a layer below Ink and above the Color fills folder.")
+    m.section("Open in CLIP STUDIO PAINT or Photoshop", "Choose File → Open and select your PSD. Hide or show Color fills as a group, or change the visibility of the fills inside it.")
+    m.section("Check the output size", "The save panel shows the dimensions and defaults to Original size when available. If that export fails, select Preview size in the same panel and save again.")
 
     m.start("Resume work and connect tools", "PROJECTS, API, AND MCP")
     m.section("Save or resume a project", "Save project records artwork, palettes, pen and speed settings, and the selected image as JSON. It retains the compressed source when original-size export is available. The limit is 85 MiB. Select Open project to resume, or Artwork actions → Replace with same settings to reuse the current pen settings.")

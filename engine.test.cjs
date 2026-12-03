@@ -187,8 +187,8 @@ test('independent color layers and transparent pen recompose the displayed image
   assert.deepEqual(composite, paint(img, layout, assignments, Object.fromEntries(roles.map(role => [role.id, role.hex]))));
 });
 
-test('painting PSD keeps the colors recoverable and targets the transparent working layer', () => {
-  const { makePaintingPsd } = require('./engine.js');
+test('raster PSD groups color layers and preserves their visibility in both views', () => {
+  const { makeLayers, rasterPsdLayers } = require('./engine.js');
   const encode = require('./psd.js');
   const ink = drawing(['.#.', '.#.', '.#.']);
   const layout = segment(ink, 180);
@@ -197,26 +197,18 @@ test('painting PSD keeps the colors recoverable and targets the transparent work
     { id: 'red', name: 'Red', hex: '#cc0000' },
     { id: 'blue', name: 'Blue', hex: '#0000cc', hidden: true },
   ];
-  const fresh = makePaintingPsd(ink, layout, assignments, roles, 'recolor');
-  const touchup = makePaintingPsd(ink, layout, assignments, roles, 'touchup');
-  assert.deepEqual(fresh.stack.map(layer => layer.label), ['ペン', '彩色', 'トレス色', 'Red', 'Blue', '</Layer group>', '用紙']);
-  assert.deepEqual(touchup.stack.map(layer => layer.label).slice(0, 2), ['ペン', '加筆']);
-  assert.equal(fresh.stack[2].hidden, true);
-  assert.equal(touchup.stack[2].hidden, false);
-  assert.equal(fresh.stack[4].hidden, true);
-  assert.equal(fresh.stack[1].pixels.length, 0);
-  assert.deepEqual(fresh.flat.slice(0, 4), Uint8ClampedArray.of(255, 255, 255, 255));
-  assert.deepEqual(touchup.flat.slice(0, 4), Uint8ClampedArray.of(204, 0, 0, 255));
-  assert.deepEqual(touchup.flat.slice(8, 12), Uint8ClampedArray.of(255, 255, 255, 255));
-  assert.equal(roles[0].hidden, undefined);
-  const file = Buffer.concat(encode(ink, fresh.stack, fresh.flat, fresh.activeLayer));
-  assert.ok(file.includes('8BIMlsct'));
-  assert.ok(file.includes('8BIMlyid'));
-  assert.ok(file.includes('8BIMlspf'));
-  assert.equal(file.readUInt16BE(38), 1024);
-  assert.equal(file.readUInt16BE(46), fresh.stack.length - 1 - fresh.activeLayer);
-  assert.equal(file.readUInt32BE(62), fresh.stack.length - fresh.activeLayer);
-  assert.throws(() => makePaintingPsd(ink, layout, assignments, roles, 'unknown'), /PSD/);
+  const layers = makeLayers(ink, layout, assignments, roles);
+  const lineArt = rasterPsdLayers(layers, true);
+  const colored = rasterPsdLayers(layers, false);
+  assert.deepEqual(lineArt.map(layer => layer.label), ['ペン', '塗り（色別）', 'Red', 'Blue', '</Layer group>', '用紙']);
+  assert.equal(lineArt[1].hidden, true);
+  assert.equal(colored[1].hidden, false);
+  assert.equal(lineArt[2].hidden, undefined);
+  assert.equal(lineArt[3].hidden, true);
+  assert.deepEqual(lineArt.slice(2, 4), colored.slice(2, 4));
+  const flat = paint(ink, layout, assignments, {});
+  assert.ok(Buffer.concat(encode(ink, lineArt, flat)).includes('8BIMlsct'));
+  assert.deepEqual(rasterPsdLayers([layers[0], layers.at(-1)], true), [layers[0], layers.at(-1)]);
 });
 
 test('PSD stores layer records and their channel payloads bottom to top', () => {

@@ -26,12 +26,14 @@ test('the public build is versioned, cannot request remote data, and contains on
     assert.match(html, /<dialog id="color-dialog" aria-labelledby="color-heading">/);
     assert.match(html, /id="color-cancel"[^>]*>キャンセル<\/button>/);
     assert.match(html, /type="submit">適用<\/button>/);
-    const optionValues = id => [...html.match(new RegExp('<select id="' + id + '">([\\s\\S]*?)<\\/select>'))[1]
+    const optionValues = id => [...html.match(new RegExp('<select id="' + id + '"[^>]*>([\\s\\S]*?)<\\/select>'))[1]
       .matchAll(/<option value="([^"]+)"/g)].map(option => option[1]);
     assert.deepEqual(optionValues('export-type'), ['png', 'svg', 'layered-svg', 'psd', 'vector-psd', 'json']);
     assert.match(html, /value="svg">SVG（輪郭）<\/option>/);
     assert.match(html, /value="layered-svg">SVG（可変幅・筆圧風）<\/option>/);
-    assert.match(html, /value="vector-psd">PSD（色別の塗り＋ベクターのペン線）<\/option>/);
+    assert.match(html, /value="vector-psd">PSD（ベクターのペン線）<\/option>/);
+    assert.match(html, /value="psd">PSD（ラスターのペン線）<\/option>/);
+    assert.doesNotMatch(html, /id="painting-export"/);
     assert.doesNotMatch(html, /id="png-content"|id="jump-export"|id="panel-strip"/);
     assert.doesNotMatch(html, /<select id="active-panel"/);
     assert.match(html, /<header class="topbar">[\s\S]*?class="brand"[\s\S]*?<button id="import"[^>]*>画像を取り込む<\/button>\s*<div class="toolbar">\s*<small id="project-saves"/);

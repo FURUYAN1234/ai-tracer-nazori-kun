@@ -26,9 +26,6 @@
   let recording = false;
   let exportSelection;
   let savingExport = false;
-  let paintingPanel;
-  let paintingView;
-  let paintingRetry;
   let savingProject = false;
   let colorEdit;
   let palettePanel;
@@ -417,31 +414,6 @@
     $('view').hidden = preview || Boolean(replay);
     $('export-page').hidden = !preview;
     $('palette-settings').hidden = !showsPalette() || Boolean(replay);
-    renderPaintingExport();
-  }
-
-  function renderPaintingExport() {
-    const panel = state.panels[selection.index];
-    const shown = panel?.traced && !exportSelection && !replay && selection.view !== 'works';
-    $('painting-export').hidden = !shown;
-    if (!shown) return;
-    if (paintingPanel !== panel || paintingView !== selection.view) {
-      paintingPanel = panel;
-      paintingView = selection.view;
-      $('painting-variant').value = selection.variant;
-      clearPaintingFeedback();
-    }
-    const colored = panelHasColor(panel);
-    const comparing = colored && selection.view === 'compare';
-    $('painting-touchup').hidden = !colored;
-    $('painting-variant-control').hidden = !comparing;
-    const width = panel.originalFile ? panel.originalWidth : panel.width;
-    const height = panel.originalFile ? panel.originalHeight : panel.height;
-    const variant = comparing ? $('painting-variant').value : selection.variant;
-    $('painting-dimensions').textContent = [
-      colored && !comparing ? labelFor(variant) : '',
-      (panel.originalFile ? t('元寸') + ' ' : '') + dimensions(width, height),
-    ].filter(Boolean).join(' · ');
   }
 
   function render(refreshRoles = true) {
@@ -695,11 +667,12 @@
   }
 
   function openExport(panel, mode, opener) {
-    exportSelection = { panel, mode, opener };
+    const variant = !panelHasColor(panel) ? 'ink' : state.panels[selection.index] === panel ? selection.variant : 'a';
+    exportSelection = { panel, mode, opener, variant };
     const image = output(panel, mode);
     $('export-image').replaceChildren(image);
     const formats = mode === 'source' ? ['png']
-      : mode === 'ink' && panelHasColor(panel) ? ['png', 'svg', 'layered-svg', 'vector-psd']
+      : mode === 'ink' && panelHasColor(panel) ? ['png', 'psd', 'svg', 'layered-svg', 'vector-psd']
         : ['png', 'psd', 'svg', 'layered-svg', 'vector-psd', 'json'];
     const field = $('export-type');
     for (const option of field.options) {
@@ -738,6 +711,14 @@
         'The original exceeds the 16-million-pixel export limit. The output size is ' + size + '.')
         : t('保存寸法は ' + size + ' です。', 'The output size is ' + size + '.');
     const format = $('export-type').value;
+    if (format === 'psd') {
+      $('export-help').textContent = mode === 'ink' && panelHasColor(panel)
+        ? t('白地に線を表示して開きます。「塗り（色別）」を表示すると' + exportLabels[exportSelection.variant] + 'の色を戻せます。',
+          'Opens with ink on white paper. Show the Color fills folder to reveal ' + labelFor(exportSelection.variant) + '.')
+        : t('ペン線と用紙を別々のレイヤーに保存します。色がある場合は色別の塗りと現在の表示設定も保存します。',
+          'Ink and paper are saved on separate layers. For color artwork, each fill and its visibility are also saved.');
+      return;
+    }
     if (format === 'vector-psd') {
       $('export-help').textContent = mode === 'ink'
         ? t('Photoshopで線の輪郭点を動かせます。線画では線、非表示の元絵、用紙を保存します。',
@@ -760,14 +741,14 @@
       return;
     }
     $('export-help').textContent = t(mode === 'source' ? '元絵は PNG で保存できます。'
-      : mode === 'ink' && panelHasColor(panel) ? '色レイヤー付きの PSD と座標 JSON は、配色 A または B の画像から保存できます。' : '');
+      : mode === 'ink' && panelHasColor(panel) ? '座標JSONは配色 A または B の画像から保存できます。' : '');
   }
 
   function dimensions(width, height) {
     return width + ' × ' + height + ' px';
   }
 
-  function originalExport(panel, mode, type, paintingPreset) {
+  function originalExport(panel, mode, type, variant) {
     return new Promise((resolve, reject) => {
       const worker = new Worker(workerUrl);
       const finish = (callback, value) => {
@@ -787,7 +768,7 @@
         worker.postMessage({ file: originalFile, originalWidth, originalHeight,
           panel: { width, height, markers, barriers, sourceRoles, palette: sourcePalette },
           roles: panelRoles(panel), threshold: state.threshold, pen: state.pen, strength: state.strength,
-          mode, type, paintingPreset });
+          mode, type, variant });
       } catch (error) {
         finish(reject, error);
       }
@@ -809,80 +790,29 @@
   }
 
   function vectorPsdSuffix(panel, mode) {
-    return (mode === 'b' ? '-b' : mode === 'ink' && panelHasColor(panel) ? '-ink' : '') + '-vector-pen';
+    return rasterPsdSuffix(panel, mode) + '-vector-pen';
   }
 
-  function savePsd(panel, mode, vector = false) {
+  function rasterPsdSuffix(panel, mode) {
+    return mode === 'b' ? '-b' : mode === 'ink' && panelHasColor(panel) ? '-ink' : '';
+  }
+
+  function savePsd({ panel, mode, variant }, vector) {
     const model = geometry(panel);
     const pen = styled(model);
     const assignments = assignedColors(panel, model.layout);
     const colors = mode === 'ink' ? {} : palette(panel, mode);
-    const roles = mode === 'ink' ? [] : panelRoles(panel).map(role => ({ ...role, hex: role[mode] }));
+    const colorMode = mode === 'ink' && !vector ? variant : mode;
+    const roles = colorMode === 'ink' ? [] : panelRoles(panel).map(role => ({ ...role, hex: role[colorMode] }));
     const base = E.makeLayers(pen, model.layout, assignments, roles);
     const rendered = E.paint(pen, model.layout, assignments, colors);
     const { stack, flat, activeLayer } = vector
       ? E.makeVectorPsd(panel, base, rendered,
         state.pen === 'original' ? model.contours : E.traceInk(pen, 192))
-      : { stack: base, flat: rendered };
+      : { stack: E.rasterPsdLayers(base, mode === 'ink'), flat: rendered };
     const layers = window.KomaPSD(panel, stack, flat, activeLayer);
-    const suffix = vector ? vectorPsdSuffix(panel, mode) : mode === 'b' ? '-b' : '';
+    const suffix = vector ? vectorPsdSuffix(panel, mode) : rasterPsdSuffix(panel, mode);
     downloadExport(new Blob(layers, { type: 'image/vnd.adobe.photoshop' }), panel.name + suffix + '.psd');
-  }
-
-  function clearPaintingFeedback(message = '') {
-    paintingRetry = undefined;
-    $('painting-preview').hidden = true;
-    writeMessage('painting-feedback', message);
-    $('painting-feedback').hidden = !message;
-  }
-
-  async function savePainting(preset, retry) {
-    if (savingExport || savingProject || busy) return;
-    const panel = state.panels[selection.index];
-    if ($('painting-export').hidden || (retry && retry.panel !== panel)) return;
-    const mode = retry?.mode ?? (panelHasColor(panel)
-      ? (selection.view === 'compare' ? $('painting-variant').value : selection.variant) : 'ink');
-    const original = panel.originalFile && !retry;
-    const locked = ['painting-recolor', 'painting-touchup', 'painting-preview', 'painting-variant',
-      'import', 'open-project', 'save-project', 'work-screen', 'image-screen'].map($);
-    const previous = locked.map(input => input.disabled);
-    savingExport = true;
-    locked.forEach(input => { input.disabled = true; });
-    const workControls = $('work-controls');
-    const inspector = document.querySelector('.inspector');
-    workControls.inert = inspector.inert = true;
-    $('view').inert = true;
-    clearPaintingFeedback(original ? '元寸のPSDを作成中…' : 'PSDを作成中…');
-    try {
-      let blob;
-      if (original) {
-        blob = await originalExport(panel, mode, 'psd', preset);
-      } else {
-        const model = geometry(panel);
-        const roles = mode === 'ink' ? [] : panelRoles(panel).map(role => ({ ...role, hex: role[mode] }));
-        const { stack, flat, activeLayer } = E.makePaintingPsd(styled(model), model.layout,
-          assignedColors(panel, model.layout), roles, preset);
-        blob = new Blob(window.KomaPSD(panel, stack, flat, activeLayer), { type: 'image/vnd.adobe.photoshop' });
-      }
-      const name = panel.name + (mode === 'b' ? '-b' : '') + '-' + preset + (original ? '-original' : '') + '.psd';
-      download(blob, name);
-      clearPaintingFeedback();
-      downloadMessage('painting-feedback', name);
-      $('painting-feedback').hidden = false;
-    } catch (error) {
-      clearPaintingFeedback(original ? error.message : 'PSDを作成できませんでした。もう一度お試しください。');
-      if (original) {
-        paintingRetry = { panel, mode, preset };
-        const size = dimensions(panel.width, panel.height);
-        writeMessage('painting-preview', 'プレビュー寸法で保存（' + size + '）', 'Save at preview size (' + size + ')');
-        $('painting-preview').hidden = false;
-      }
-    } finally {
-      savingExport = false;
-      workControls.inert = inspector.inert = false;
-      $('view').inert = false;
-      locked.forEach((input, i) => { input.disabled = previous[i]; });
-    }
   }
 
   function saveVector(format, panel, mode) {
@@ -1551,7 +1481,7 @@
   $('export').onclick = async () => {
     const target = exportSelection;
     if (!target || savingExport || savingProject || busy) return;
-    const { panel, mode } = target;
+    const { panel, mode, variant } = target;
     const type = $('export-type').value;
     if ($('export-type').selectedOptions[0]?.disabled) return;
     if (panel.originalFile && $('export-size').value === 'original') {
@@ -1562,8 +1492,9 @@
       locked.forEach(input => { input.disabled = true; });
       writeMessage('export-status', '元寸で処理中…');
       try {
-        const blob = await originalExport(panel, mode, type);
-        const suffix = type === 'vector-psd' ? vectorPsdSuffix(panel, mode) : type === 'png' ? '-' + mode : type === 'json' ? '-coordinates'
+        const blob = await originalExport(panel, mode, type, variant);
+        const suffix = type === 'vector-psd' ? vectorPsdSuffix(panel, mode) : type === 'psd' ? rasterPsdSuffix(panel, mode)
+          : type === 'png' ? '-' + mode : type === 'json' ? '-coordinates'
           : mode === 'b' ? '-b' : (type === 'svg' || type === 'layered-svg') && mode === 'ink' && panelHasColor(panel) ? '-ink' : '';
         const extension = type === 'layered-svg' ? 'svg' : type === 'vector-psd' ? 'psd' : type;
         downloadExport(blob, panel.name + suffix + (type === 'layered-svg' ? '-layers' : '') + '-original.' + extension);
@@ -1576,7 +1507,7 @@
       return;
     }
     try {
-      if (type === 'psd' || type === 'vector-psd') return savePsd(panel, mode, type === 'vector-psd');
+      if (type === 'psd' || type === 'vector-psd') return savePsd(target, type === 'vector-psd');
       if (type === 'svg' || type === 'layered-svg' || type === 'json') return saveVector(type, panel, mode);
       output(panel, mode).toBlob(blob => {
         if (blob) {
@@ -1595,10 +1526,6 @@
     renderExportLabels();
     writeMessage('export-status', '');
   };
-  $('painting-recolor').onclick = () => savePainting('recolor');
-  $('painting-touchup').onclick = () => savePainting('touchup');
-  $('painting-variant').onchange = () => clearPaintingFeedback();
-  $('painting-preview').onclick = () => paintingRetry && savePainting(paintingRetry.preset, paintingRetry);
   $('close-export').onclick = closeExport;
   onLanguageChange(() => {
     if (state) render();
