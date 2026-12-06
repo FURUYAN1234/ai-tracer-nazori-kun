@@ -6,6 +6,8 @@
 [![Download the Nazori-kun skill ZIP / なぞり君専用スキルをダウンロード](https://img.shields.io/badge/ZIP-Nazori--kun%20Skill%20%2F%20専用スキル-804376?style=for-the-badge)](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/releases/latest/download/nazori-kun-skill.zip)
 [![Read the illustrated note guide / noteの画像付き解説を読む](https://img.shields.io/badge/note-Illustrated%20Guide%20%2F%20画像付き解説-804376?style=for-the-badge)](https://note.com/happy_duck780/n/n75301de9493a)
 
+**To save a `.clip` file, run the Windows app locally.** The web demo supports tracing and browser export formats such as PNG, PSD and SVG. / **クリスタ形式（`.clip`）の保存には、Windowsローカル版の起動が必要です。** WebデモではトレスとPNG・PSD・SVGなどの保存を試せます。
+
 [v0.1.4 walkthrough (YouTube) / v0.1.4の操作動画（YouTube）](https://youtu.be/Zf8ESjz5FSs) · [Releases / リリース](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/releases) · [AI Manga Creative Suite](https://note.com/happy_duck780/n/nbdf826604ce7)
 
 Watch a pen retrace the lines in an illustration. On a color original, a brush then applies colors sampled from the same image. When the drawing ends, the workspace puts the original beside the reconstructed result. / イラストを読み込み、ペン先が元絵をなぞって線を引き直すところを見られます。カラー原稿ではその後、筆が元絵から拾った色を塗ります。工程が終わると、作業画面に元絵とトレス結果が並びます。
@@ -25,7 +27,7 @@ The launcher keeps versions and a separate MCP workspace under `%LOCALAPPDATA%\N
 
 ### Edit a trace in CLIP STUDIO PAINT / クリスタでトレスを編集する
 
-CLIP export is available in the Windows local version starting with v0.4.0. Install 64-bit Python 3.10 through 3.13 with Python Launcher, then run the following from the extracted app folder once. / CLIP保存はv0.4.0からWindowsローカル版で使えます。64ビット版 Python 3.10〜3.13とPython Launcherを用意し、展開先で次のコマンドを初回に実行します。
+CLIP export requires running the Windows app locally. For the first setup, install 64-bit Python 3.10 through 3.13 with Python Launcher, then run the following command once from the extracted app folder. / クリスタ形式（`.clip`）で保存するにはWindowsローカル版を起動してください。初回は64ビット版 Python 3.10〜3.13とPython Launcherを用意し、展開先で次のコマンドを一度実行します。
 
 ```powershell
 .\start_nazori.bat --setup-clip

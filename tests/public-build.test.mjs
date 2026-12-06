@@ -15,11 +15,14 @@ test('the public build is versioned, cannot request remote data, and contains on
     const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
     assert.ok(html.includes('v' + version));
     assert.match(html, /connect-src 'none'/);
-    assert.ok(html.includes(`<script defer src="locale.js?v=${version}"></script>`));
     assert.ok(html.includes(`<script defer src="app.js?v=${version}"></script>`));
     assert.match(html, /id="language"[^>]*>[\s\S]*?<option value="ja"[^>]*>日本語<\/option>\s*<option value="en"[^>]*>English<\/option>/);
     const psdVersion = createHash('sha256').update(await readFile(join(output, 'psd.js'))).digest('hex').slice(0, 12);
     assert.ok(html.includes(`src="psd.js?v=${psdVersion}"`));
+    const localeVersion = createHash('sha256').update(await readFile(join(output, 'locale.js'))).digest('hex').slice(0, 12);
+    const styleVersion = createHash('sha256').update(await readFile(join(output, 'style.css'))).digest('hex').slice(0, 12);
+    assert.ok(html.includes(`src="locale.js?v=${localeVersion}"`));
+    assert.ok(html.includes(`href="style.css?v=${styleVersion}"`));
     assert.doesNotMatch(html, /id="auto-color"|src="monoline\.js"/);
     const appJs = await readFile(join(output, 'app.js'), 'utf8');
     assert.doesNotMatch(appJs, /auto-color|trainColorModel|suggestColors/);
