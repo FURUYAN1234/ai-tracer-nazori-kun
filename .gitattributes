@@ -1,3 +1,4 @@
 
 *.pdf binary
+*.clip binary
 *.bat text eol=crlf

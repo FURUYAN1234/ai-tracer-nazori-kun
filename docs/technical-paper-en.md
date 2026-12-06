@@ -1,6 +1,14 @@
-# AI Tracer Nazori-kun v0.3.1 Technical Report
+# AI Tracer Nazori-kun v0.4.0 Technical Report
 
-December 2, 2026 · FURU
+December 6, 2026 · FURU
+
+## Windows CLIP export in v0.4.0
+
+The exporter separates narrow ink from broad solids and builds a graph on the thinned lines. It pairs branches at junctions by comparing tangents and widths several pixels away. When continuations score similarly, the branches remain separate. An ink area stays raster when repainting the candidate stroke would put too much ink outside its original shape. Accepted strokes retain local width and opacity.
+
+The document stores editable vector strokes, remaining raster ink, separate color fills, a hidden original, and paper. Both preview and original-size exports retain palette assignments and visibility. The Windows loopback server writes the document on the same computer.
+
+Across two bundled color examples and two monochrome examples, 58.1–80.0% of traced ink pixels moved to editable strokes. Reading those CLIP files back and rebuilding the binary ink with equivalent interpolation put 97.85–99.87% of the reconstructed ink pixels inside the reference ink. The figures describe the reconstructed masks generated from the saved files. Native CLIP STUDIO PAINT canvas rendering is a separate check.
 
 ## Curve fitting and verification
 

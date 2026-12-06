@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { extname, join } from 'node:path';
 import mcp from '../mcp.cjs';
 import { publicFiles } from './build-public.mjs';
+import { createClipHandler } from './clip-backend.mjs';
 
 const loopback = '127.0.0.1';
 const media = {
@@ -34,7 +35,7 @@ async function readMessage(request) {
   return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts)));
 }
 
-export async function startLocalServer({ dist, workspace, port, version = '' }) {
+export async function startLocalServer({ dist, workspace, port, version = '', clipPython }) {
   const token = randomBytes(32).toString('hex');
   const expectedAuthorization = Buffer.from('Bearer ' + token);
   const sessions = new Map();
@@ -87,6 +88,7 @@ export async function startLocalServer({ dist, workspace, port, version = '' }) 
     return result ? send(response, 200, JSON.stringify(result), headers) : send(response, 202);
   }
 
+  const handleClip = clipPython ? createClipHandler(clipPython, send) : null;
   let host;
   const http = createServer({ requestTimeout: 30_000 }, async (request, response) => {
     try {
@@ -94,6 +96,7 @@ export async function startLocalServer({ dist, workspace, port, version = '' }) 
           (request.headers.origin && request.headers.origin !== 'http://' + host)) return send(response, 403);
       if (!request.url?.startsWith('/') || request.url.startsWith('//')) return send(response, 400);
       const path = new URL(request.url, 'http://' + host).pathname;
+      if (path === '/clip-export' && handleClip) return await handleClip(request, response, host);
       if (path === '/mcp' || path === '/status') {
         if (!authorized(request.headers.authorization)) return send(response, 401);
         if (path === '/mcp') return await handleMcp(request, response);
@@ -103,7 +106,11 @@ export async function startLocalServer({ dist, workspace, port, version = '' }) 
       if (request.method !== 'GET' && request.method !== 'HEAD') return send(response, 405);
       const file = webFiles.get(path);
       if (!file) return send(response, 404);
-      const bytes = await readFile(join(dist, file));
+      let bytes = await readFile(join(dist, file));
+      if (handleClip && file === 'index.html') {
+        bytes = Buffer.from(bytes.toString().replace('<html lang="ja">', '<html lang="ja" data-clip-export>')
+          .replace("connect-src 'none'", "connect-src 'self'"));
+      }
       return send(response, 200, request.method === 'HEAD' ? undefined : bytes, {
         'Content-Type': media[extname(file)] ?? 'text/plain; charset=utf-8',
         'Content-Length': bytes.length,

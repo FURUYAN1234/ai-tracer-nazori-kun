@@ -10,7 +10,7 @@
 
 Watch a pen retrace the lines in an illustration. On a color original, a brush then applies colors sampled from the same image. When the drawing ends, the workspace puts the original beside the reconstructed result. / イラストを読み込み、ペン先が元絵をなぞって線を引き直すところを見られます。カラー原稿ではその後、筆が元絵から拾った色を塗ります。工程が終わると、作業画面に元絵とトレス結果が並びます。
 
-The browser runs the entire drawing pipeline locally with explicit algorithms and equations. Line extraction, pen effects, color reconstruction, and replay use no AI model or inference API. No API key or AI subscription is required, and the input image stays in the browser. / 線の抽出、ペンタッチ、元色の復元、描画の再生まで、すべてブラウザー内でアルゴリズムと数式を使って処理します。描画ルーチンにAIモデルや推論APIは使いません。原稿の外部送信、AIサービスへの登録、APIキーは不要です。
+The browser runs the entire drawing pipeline locally with explicit algorithms and equations. Line extraction, pen effects, color reconstruction, and replay use no AI model or inference API. No API key or AI subscription is required. Browser exports stay in the browser, and CLIP export uses a service on the same computer. / 線の抽出、ペンタッチ、元色の復元、描画の再生まで、すべてブラウザー内でアルゴリズムと数式を使って処理します。描画ルーチンにAIモデルや推論APIは使いません。原稿の外部送信、AIサービスへの登録、APIキーは不要です。
 
 ## Download and run locally / ZIPをダウンロードしてローカルで使う
 
@@ -21,7 +21,19 @@ The browser runs the entire drawing pipeline locally with explicit algorithms an
 3. Double-click `start_nazori.bat` in the extracted folder. The launcher checks the official GitHub release, verifies updated files, and opens the app at `http://127.0.0.1:8000/`. It also starts a local MCP endpoint. / 展開先の `start_nazori.bat` をダブルクリックします。公式GitHubの最新版を確認し、更新ファイルを検証してからブラウザーで `http://127.0.0.1:8000/` を開きます。同時にローカルMCPの接続先が立ち上がります。
 4. Keep the console open while using the local app. Press Ctrl+C there to stop. If an update fails, the launcher uses a working version. / 使用中は起動ウィンドウを開いたままにします。終了はそのウィンドウでCtrl+Cです。更新に失敗した場合は、起動できる版を使います。
 
-The launcher keeps versions and a separate MCP workspace under `%LOCALAPPDATA%\NazoriKun`. Node.js is the only prerequisite for the Windows batch. The app can be operated manually. / 実行用のバージョンとMCP専用フォルダーは `%LOCALAPPDATA%\NazoriKun` に置きます。Windowsのバッチ起動に必要なのはNode.jsです。通常の画面操作はエージェントなしで使えます。
+The launcher keeps versions and a separate MCP workspace under `%LOCALAPPDATA%\NazoriKun`. Node.js is the only prerequisite for tracing and the browser export formats on Windows. The app can be operated manually. / 実行用のバージョンとMCP専用フォルダーは `%LOCALAPPDATA%\NazoriKun` に置きます。Windowsでトレスや既存のブラウザー保存形式を使うために必要なのはNode.jsです。通常の画面操作はエージェントなしで使えます。
+
+### Edit a trace in CLIP STUDIO PAINT / クリスタでトレスを編集する
+
+CLIP export is available in the Windows local version starting with v0.4.0. Install 64-bit Python 3.10 through 3.13 with Python Launcher, then run the following from the extracted app folder once. / CLIP保存はv0.4.0からWindowsローカル版で使えます。64ビット版 Python 3.10〜3.13とPython Launcherを用意し、展開先で次のコマンドを初回に実行します。
+
+```powershell
+.\start_nazori.bat --setup-clip
+```
+
+After `CLIP export is ready.` appears, launch the Windows app, trace an illustration, and select **CLIP STUDIO PAINT (.clip)** under **File format**. Start with Palette A or B to keep its fills visible, or open the line-art result to start on white paper with the fills hidden. / `CLIP export is ready.` と表示されたらWindows版を起動し、トレス結果の **保存形式** で **CLIP STUDIO PAINT (.clip)** を選びます。配色A・Bを選ぶと塗りが見える状態で保存でき、線画を選ぶと色別の塗りを非表示にした白地で開きます。
+
+In CLIP STUDIO PAINT, select **ペン線（ベクター）** and use the Object tool to move a fitted stroke or the Line Width tool to adjust it. Separate raster layers hold the remaining black areas, the color fills, the hidden original and the paper. If an original-size export exceeds the processing limits, switch to **Preview size**. The local service keeps the artwork on your computer. / クリスタで **ペン線（ベクター）** を選び、オブジェクトツールで線を動かしたり、線幅修正で太さを変えたりできます。残りの線とベタ、色別の塗り、非表示の元絵、用紙は別レイヤーです。元寸が処理の上限を超えるときは **プレビュー寸法** を選びます。原稿は端末内で処理します。
 
 ### macOS or Linux / macOS・Linuxの手動起動
 

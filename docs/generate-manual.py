@@ -127,10 +127,10 @@ def build():
     m.link("公開アプリを開く", APP)
     m.paragraph("画面上部の「日本語 / English」で表示言語を切り替えます。現在の原稿、配色、再生位置を保ったまま切り替えられます。")
     m.section("Windowsでバッチ起動する", "Node.js 22.15以降を入れ、GitHubのソースZIPをすべて展開します。展開先の start_nazori.bat をダブルクリックすると、公式版の確認後にブラウザーとローカルMCPが起動します。更新できないときも手元の版を使えます。終了は起動ウィンドウで Ctrl+C です。")
-    m.link("Windows向けZIPをダウンロード", GIT + "/archive/refs/tags/v" + VERSION + ".zip")
+    m.link("Windows向けZIPをダウンロード", GIT)
     m.section("最初の一枚", "起動時のカラー作例「凧職人」で「トレスする」を押します。白黒の作例は「画像一覧」で「時計職人」を選び、「作業画面で開く」を押します。手持ちの画像は上部の「画像を取り込む」からPNG・JPEG・WebPを選びます。複数枚も読み込めます。")
     m.screenshot("image-list.jpg", "画像一覧で元絵と作業後を確認。サムネイルを押すと画像プレビューを開きます。", limit=180)
-    m.section("このマニュアルの内容", "2 原稿とペンタッチ／3 描画の再生と色の調整／4 書き出し／5 PSDで色を編集する／6 作業の再開・API設定・MCP／13 編集用SVG／17 ベクターのペン線を持つPSD")
+    m.section("このマニュアルの内容", "2 原稿とペンタッチ／3 描画の再生と色の調整／4 書き出し／5 PSDで色を編集する／6 作業の再開・API設定・MCP／13 編集用SVG／17 ベクターのペン線を持つPSD／19 クリスタ形式で保存")
 
     m.start("原稿を選んでトレスする", "原稿とペンタッチ")
     m.section("カラー原稿と白黒原稿", "カラー原稿では、ペン入れの後に筆へ切り替わり、元絵から拾った色を塗ります。白黒原稿は線画まで進みます。処理が終わると、元絵と作業後の絵が横に並びます。")
@@ -215,6 +215,19 @@ def build():
     m.section("Read the layer stack", "The Color fills folder sits below the pen shape. Open it to edit separate raster layers for the selected palette. Toggle the folder to hide them together. Each fill keeps its visibility. The document embeds the original raster with visibility off and puts paper at the bottom. A monochrome trace has no color-fill layers.")
     m.paragraph("You can also choose PSD (raster ink) from the same menu. With local MCP, set includeVectorPsd to true to add trace-vector-pen.psd to the usual outputs.")
     m.screenshot("vector-psd-layers.png", "The exported kite-maker PSD opened in Photoshop. Labels in the illustration are Japanese.", limit=220)
+    m.language = "ja"
+    m.start("クリスタ形式で保存する", "Windowsローカル版のCLIP保存")
+    m.section("初回の準備", "64ビット版 Python 3.10から3.13とPython Launcherを用意します。展開先のターミナルで start_nazori.bat --setup-clip を実行し、CLIP export is ready. と表示されたら準備完了です。")
+    m.section("保存画面でCLIPを選ぶ", "Windowsの start_nazori.bat で起動し、原稿をトレスします。配色A・Bまたは線画の「保存…」を押し、「CLIP STUDIO PAINT (.clip)」を選びます。元寸が大きすぎる場合は「プレビュー寸法」に切り替えます。")
+    m.section("クリスタで線と色を直す", "「ペン線（ベクター）」で線をオブジェクトツールで選びます。ベタや分けにくい線は「残りの線・ベタ（ラスター）」に入ります。色は色別に選べ、元絵は非表示で収録されます。線画として保存した色付き原稿は、色レイヤーを表示すると復元色を確認できます。")
+    m.paragraph("CLIP保存はWindowsのローカルサーバーで処理します。原稿、線、配色を外部サービスに送信することはありません。")
+
+    m.language = "en"
+    m.start("Save a CLIP Studio document", "CLIP EXPORT FOR WINDOWS")
+    m.section("Set up once", "Install 64-bit Python 3.10 through 3.13 with Python Launcher. From the extracted app folder, run start_nazori.bat --setup-clip. When the launcher says CLIP export is ready, start the app as usual.")
+    m.section("Export your trace", "Start the Windows app with start_nazori.bat and trace an image. Open Save… on Palette A, Palette B, or line art and choose CLIP STUDIO PAINT (.clip). If the original-size file is too large, choose Preview size.")
+    m.section("Edit the ink and colors", "Use the Object tool on the vector ink layer. Solid black areas and ambiguous lines are kept in a separate raster layer. Each fill is a separate layer, and the original is hidden. Show the fills in a line-art export to see the recovered colors.")
+    m.paragraph("The Windows local server writes the file on your computer. Your artwork, strokes, and palettes stay on your device.")
     m.finish()
 
 
@@ -227,10 +240,10 @@ def build_english(m):
     m.link("Open the web app", APP)
     m.paragraph("Choose English from the language menu in the header. You can switch back to 日本語 while keeping your current artwork, palettes, and playback position.")
     m.section("Run the Windows version", "Install Node.js 22.15 or later and extract the GitHub source ZIP. Double-click start_nazori.bat. The launcher checks for an official update, starts local MCP, and opens the app in your browser. If the update fails, it keeps a working local version. Press Ctrl+C in the launcher window when finished.")
-    m.link("Download the source ZIP", GIT + "/archive/refs/tags/v" + VERSION + ".zip")
+    m.link("Open the source repository for downloads", GIT)
     m.section("Trace your first image", "Start with the color Kite maker example and select Trace. Open Watchmaker from the Image library to try monochrome tracing. To use your own artwork, select Import images and choose one or more PNG, JPEG, or WebP files.")
     m.screenshot("image-list.jpg", "Image library with originals and results. Select a thumbnail to preview it. The screenshot shows the Japanese interface.", limit=160)
-    m.section("In this manual", "8 Artwork and pen styles | 9 Replay and palettes | 10 Export | 11 Editing color in a PSD | 12 Projects, API, and MCP | 14 Variable-width SVG | 18 Vector ink PSD")
+    m.section("In this manual", "8 Artwork and pen styles | 9 Replay and palettes | 10 Export | 11 Editing color in a PSD | 12 Projects, API, and MCP | 14 Variable-width SVG | 18 Vector ink PSD | 20 CLIP export")
 
     m.start("Select and trace your artwork", "ARTWORK AND PEN STYLES")
     m.section("Color and monochrome artwork", "For color artwork, the pen traces the lines first, then the brush fills in colors recovered from the original. Monochrome artwork produces line art. Once tracing finishes, compare the original and the result side by side.")

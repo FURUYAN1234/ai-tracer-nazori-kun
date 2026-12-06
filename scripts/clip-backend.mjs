@@ -1,0 +1,64 @@
+import { execFile } from 'node:child_process';
+import { createWriteStream } from 'node:fs';
+import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+const execute = promisify(execFile);
+const entry = fileURLToPath(new URL('clip_export.py', import.meta.url));
+const maxUpload = 128 * 1024 * 1024;
+export const clipMediaType = 'application/vnd.nazori.clip-layers';
+
+function run(python, args, timeout) {
+  return execute(python, ['-I', '-B', entry, ...args], { timeout, maxBuffer: 64 * 1024, windowsHide: true });
+}
+
+export async function checkClipPython(python) {
+  if (!python) return false;
+  try {
+    await access(python);
+    return (await run(python, ['--probe'], 8000)).stdout.trim() === 'ready';
+  } catch {
+    return false;
+  }
+}
+
+export function createClipHandler(python, send) {
+  let busy = false;
+  return async (request, response, host) => {
+    if (request.method !== 'POST') return send(response, 405, undefined, { Allow: 'POST' });
+    if (request.headers.origin !== 'http://' + host) return send(response, 403);
+    if (request.headers['content-type'] !== clipMediaType) return send(response, 415);
+    const size = Number(request.headers['content-length']);
+    if (!Number.isSafeInteger(size) || size <= 4 || size > maxUpload)
+      return send(response, 413, 'clip-size', { Connection: 'close' });
+    if (busy) return send(response, 429, 'clip-busy', { Connection: 'close' });
+    busy = true;
+    let folder;
+    try {
+      if (!await checkClipPython(python)) return send(response, 503, 'clip-setup', { Connection: 'close' });
+      folder = await mkdtemp(join(tmpdir(), 'nazori-clip-'));
+      const input = join(folder, 'layers.dat');
+      const output = join(folder, 'export.clip');
+      await pipeline(request, createWriteStream(input, { flags: 'wx' }));
+      const { stdout } = await run(python, [input, output], 120_000);
+      const info = JSON.parse(stdout);
+      return send(response, 200, await readFile(output), {
+        'Content-Type': 'application/octet-stream',
+        'X-Nazori-Clip-Strokes': info.strokes,
+        'X-Nazori-Clip-Coverage': info.coverage,
+      });
+    } catch (error) {
+      const reason = error.stderr?.trim();
+      if (reason === 'ink-too-complex') return send(response, 422, 'clip-complex');
+      if (reason === 'invalid-image') return send(response, 400, 'clip-invalid');
+      return send(response, 500, 'clip-failed');
+    } finally {
+      busy = false;
+      if (folder) await rm(folder, { recursive: true, force: true }).catch(() => {});
+    }
+  };
+}

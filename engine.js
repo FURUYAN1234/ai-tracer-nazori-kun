@@ -569,7 +569,25 @@
       + '</g><path id="pen" fill="black" fill-rule="nonzero" d="' + contourPathData(contours) + '"/></svg>';
   }
 
-  const engine = { segment, regionAt, resolveColors, paint, traceInk, rebuildInk, inkTimeline, traceWeight, inkCrossSection, stylizeInk,
+  async function clipPayload(image, layers, hideColors = false) {
+    const { width, height } = image;
+    const source = { label: '元絵', left: 0, top: 0, width, height, hidden: true,
+      pixels: image.sourceRgba ?? image.rgba };
+    const stack = [...layers.slice(0, -1), source, layers.at(-1)];
+    const metadata = stack.map(({ label, left, top, width: w, height: h, hidden }, index) => {
+      const kind = index === 0 ? 'ink' : index === stack.length - 2 ? 'source' : index === stack.length - 1 ? 'paper' : 'fill';
+      return { kind, name: Array.from(label.replace(/[\x00-\x1f]/g, ' ')).slice(0, 120).join(''),
+        left, top, width: w, height: h, hidden: !!hidden || kind === 'fill' && hideColors };
+    });
+    const bytes = new TextEncoder().encode(JSON.stringify({ width, height, layers: metadata }));
+    const header = new Uint8Array(4);
+    new DataView(header.buffer).setUint32(0, bytes.length, true);
+    const raw = new Blob([header, bytes, ...stack.map(layer => layer.pixels)]);
+    const zipped = await new Response(raw.stream().pipeThrough(new CompressionStream('gzip'))).blob();
+    return new Blob([zipped], { type: 'application/vnd.nazori.clip-layers' });
+  }
+
+  const engine = { clipPayload, segment, regionAt, resolveColors, paint, traceInk, rebuildInk, inkTimeline, traceWeight, inkCrossSection, stylizeInk,
     inspectRaster, sampleColors, swatchHex, makeLayers, rasterPsdLayers, makeVectorPsd, makeSvg, contourPathData, svgColorPaths };
   if (typeof module !== 'undefined' && module.exports) module.exports = engine;
   else root.KomaEngine = engine;

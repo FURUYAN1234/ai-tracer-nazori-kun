@@ -16,6 +16,10 @@ const reserved = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/i;
 export const releaseFiles = [
   'start_nazori.bat', 'package.json', 'index.html', 'mcp.cjs', 'png.cjs',
   'scripts/launch-windows.mjs', 'scripts/local-server.mjs', 'scripts/build-public.mjs', 'scripts/web-security.mjs',
+  'scripts/clip-backend.mjs', 'scripts/setup-clip.mjs', 'scripts/clip_export.py', 'scripts/clip_strokes.py',
+  'scripts/clip-requirements.txt', 'vendor/clipvec/LICENSE', 'vendor/clipvec/UPSTREAM.md',
+  ...['__init__.py', 'brush.py', 'container.py', 'document.py', 'raster.py', 'schema.py',
+    'vector.py', 'templates/empty_vector.clip'].map(name => 'vendor/clipvec/clipvec/' + name),
   ...publicFiles,
 ];
 
@@ -185,11 +189,11 @@ async function readRunning(connection, url, workspace) {
 
 async function main(args) {
   const values = parseArgs({ args, options: {
-    mcp: { type: 'boolean' }, 'no-browser': { type: 'boolean' }, offline: { type: 'boolean' },
+    mcp: { type: 'boolean' }, 'setup-clip': { type: 'boolean' }, 'no-browser': { type: 'boolean' }, offline: { type: 'boolean' },
     port: { type: 'string', default: '8000' }, workspace: { type: 'string' }, help: { type: 'boolean' },
   } }).values;
   if (values.help) {
-    console.log('start_nazori.bat [--offline] [--no-browser] [--port 8000] [--workspace <absolute path>] [--mcp]');
+    console.log('start_nazori.bat [--offline] [--no-browser] [--port 8000] [--workspace <absolute path>] [--mcp] [--setup-clip]');
     return;
   }
   const [major, minor] = process.versions.node.split('.').map(Number);
@@ -200,6 +204,12 @@ async function main(args) {
     throw new Error('Choose a port between 1 and 65535.');
   if (values.workspace && !isAbsolute(values.workspace)) throw new Error('Use an absolute MCP workspace path.');
   const home = join(process.env.LOCALAPPDATA, 'NazoriKun');
+  if (values['setup-clip']) {
+    const { setupClip } = await import('./setup-clip.mjs');
+    await setupClip(home);
+    console.log('CLIP export is ready.');
+    return;
+  }
   const workspace = resolve(values.workspace ?? join(home, 'workspace'));
   await mkdir(workspace, { recursive: true });
   const port = Number(values.port);
@@ -225,9 +235,11 @@ async function main(args) {
   }
 
   const { startLocalServer } = await import(pathToFileURL(join(installed.root, 'scripts/local-server.mjs')));
+  const { clipRuntimePath } = await import(pathToFileURL(join(installed.root, 'scripts/setup-clip.mjs')));
   let local;
   try {
-    local = await startLocalServer({ dist: join(installed.root, 'dist'), workspace, port, version: installed.version });
+    local = await startLocalServer({ dist: join(installed.root, 'dist'), workspace, port,
+      version: installed.version, clipPython: clipRuntimePath(home) });
   } catch (error) {
     if (error.code === 'EADDRINUSE') throw new Error(`Port ${port} is in use. Choose a different --port or close the earlier session.`);
     throw error;
