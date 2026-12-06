@@ -1,7 +1,7 @@
 # AI Tracer Nazori-kun / AIトレーサー なぞり君
 
 [![Open the web app / Webアプリを開く](docs/assets/button-open.png)](https://furuyan1234.github.io/ai-tracer-nazori-kun/)
-<a href="https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.3.1.zip"><img src="docs/assets/button-download-zip.png" alt="Download the v0.3.1 source ZIP / v0.3.1のソースZIPをダウンロード" width="232" height="53"></a>
+<a href="https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.4.0.zip"><img src="docs/assets/button-download-zip.png" alt="Download the v0.4.0 source ZIP / v0.4.0のソースZIPをダウンロード" width="232" height="53"></a>
 [![Download the bilingual manual PDF / 日英操作マニュアルPDFをダウンロード](docs/assets/button-manual.png)](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/releases/latest/download/nazori-kun-manual.pdf)
 [![Download the Nazori-kun skill ZIP / なぞり君専用スキルをダウンロード](https://img.shields.io/badge/ZIP-Nazori--kun%20Skill%20%2F%20専用スキル-804376?style=for-the-badge)](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/releases/latest/download/nazori-kun-skill.zip)
 [![Read the illustrated note guide / noteの画像付き解説を読む](https://img.shields.io/badge/note-Illustrated%20Guide%20%2F%20画像付き解説-804376?style=for-the-badge)](https://note.com/happy_duck780/n/n75301de9493a)
@@ -17,7 +17,7 @@ The browser runs the entire drawing pipeline locally with explicit algorithms an
 ### Windows launcher / Windowsのバッチ起動
 
 1. Install [Node.js](https://nodejs.org/) 22.15 or later. / [Node.js](https://nodejs.org/) 22.15以降をインストールします。
-2. [Download the v0.3.1 source ZIP / v0.3.1のソースZIPをダウンロード](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.3.1.zip) and choose **Extract All**. / ZIPを保存して右クリックし、 **すべて展開** を選びます。
+2. [Download the v0.4.0 source ZIP / v0.4.0のソースZIPをダウンロード](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.4.0.zip) and choose **Extract All**. / ZIPを保存して右クリックし、 **すべて展開** を選びます。
 3. Double-click `start_nazori.bat` in the extracted folder. The launcher checks the official GitHub release, verifies updated files, and opens the app at `http://127.0.0.1:8000/`. It also starts a local MCP endpoint. / 展開先の `start_nazori.bat` をダブルクリックします。公式GitHubの最新版を確認し、更新ファイルを検証してからブラウザーで `http://127.0.0.1:8000/` を開きます。同時にローカルMCPの接続先が立ち上がります。
 4. Keep the console open while using the local app. Press Ctrl+C there to stop. If an update fails, the launcher uses a working version. / 使用中は起動ウィンドウを開いたままにします。終了はそのウィンドウでCtrl+Cです。更新に失敗した場合は、起動できる版を使います。
 
@@ -249,6 +249,24 @@ In the color phase, a color layer of area $A_j$ pixels receives a fraction $\sqr
 
 The contour and color schedules reconstruct a plausible drawing process from a still image. A raster by itself provides no record of the artist's original stroke order or pen pressure. / この時間割は完成画像から再生用に組み立てたものです。元の作者の筆順や筆圧の記録は、静止画像に含まれていません。 [Ink timeline / 線の時刻](engine.js#L141-L189) · [Replay setup and color timing / 再生の準備と彩色の時刻](app.js#L879-L955)
 
+### 6. Editable strokes in CLIP export / CLIP保存で編集できる線を作る
+
+The Windows exporter starts with the traced ink's alpha channel $A(p)$ (0–255). Let $M=\{p:A(p)\ge64\}$ and let $D(p)=\min_{q\notin M}\lVert p-q\rVert_2$ on the pixel grid. With $W$ and $H$ as the canvas dimensions, the radius scale is $L=\operatorname{clip}_{[4,12]}(\operatorname{round}(\min(W,H)/180))$. The exporter uses the core $D>L+1$ and a distance-based expansion to identify wide ink. It checks small enclosed gaps while estimating the solid silhouette, then intersects that silhouette with the original ink. / Windows版のCLIP保存では、現在のペンタッチでトレスした不透明度 $A(p)$（0〜255）から始めます。$A(p)\ge64$ の画素をインク候補 $M$ とし、白側の最も近い画素までの距離を $D(p)$ とします。画像寸法から求めた半径の目安 $L$ を使い、$D>L+1$ の太い芯を周囲に広げてベタ面を推定します。小さな穴を考慮し、最後に元のインクと重なる部分だけを採用するため、元の白抜きが残ります。
+
+The rest of the ink is thinned to a one-pixel graph. At a junction, $\mathbf t_i,\mathbf t_j$ are unit vectors pointing out along two branches, measured a few pixels from the junction. Their local radius estimates are $r_i,r_j$. / 残ったインクを細線化し、隣接画素をつないだグラフを作ります。交差点から数画素進んだ位置で、二つの枝の外向き単位ベクトル $\mathbf t_i,\mathbf t_j$ と、線の半径の推定値 $r_i,r_j$ を測ります。
+
+~~~math
+\Delta_{ij}=\frac{|r_i-r_j|}{\max(r_i,r_j)},\qquad
+S_{ij}=\mathbf t_i\cdot\mathbf t_j+0.2\Delta_{ij}.
+~~~
+
+Candidates must have $\mathbf t_i\cdot\mathbf t_j<-0.45$ and $\Delta_{ij}<0.55$. Smaller $S_{ij}$ favors opposite directions and similar widths. If another candidate shares a branch and its score is within $0.10$, the pair stays separate. / 内積が $-0.45$ 未満で、半径の相対差が $0.55$ 未満の組を候補にします。$S_{ij}$ が小さいほど、左右の向きがなめらかにつながり、太さも近い組です。同じ枝を使う別の候補との点差が $0.10$ 未満なら、その組はつなぎません。
+
+The exporter simplifies the $(x,y,r)$ samples together, tracking position and radius errors on scales of 0.55 and 0.45 pixels. It previews the resulting spline, interpolates its width, and checks the area $P$ it would paint. The fit may paint at most $\max(3,0.18|P|)$ pixels where the original alpha is under 32. A candidate must also own at least half of its proposed area in the remaining ink. / 位置と半径を一緒に整理し、位置0.55pxと半径0.45pxを誤差の目安に制御点を残します。その点から曲線と線幅を再構成し、描き戻す領域 $P$ を調べます。元の不透明度が32未満の場所に重なる画素が $\max(3,0.18|P|)$ を超えたり、候補領域の半分を残りのインクから割り当てられなかったりする線は、ラスターに残します。
+
+The .clip records the accepted strokes with their widths and per-point opacity. Other ink stays on a separate raster layer, with palette colors, the hidden original and the paper on their own layers. The client sends the export data to the loopback server on the same computer. / 採用した線は中心線・太さ・制御点ごとの濃さをクリスタのベクター線にします。残りの線とベタ、色別の塗り、非表示の元絵、用紙は別レイヤーに入れます。書き出しデータは同じPC内のローカルサーバーに渡します。 [Stroke analysis / 線の解析](scripts/clip_strokes.py) · [CLIP writer / CLIP書き出し](scripts/clip_export.py)
+
+
 ## MCP
 
 On Windows, connect a Streamable HTTP client to `http://127.0.0.1:8000/mcp` while the launcher is running. Read the `token` from the connection file shown in the launch window. Send it as an `Authorization: Bearer …` header and keep it private. The workspace is shown in the same window. / Windowsではバッチ起動中に、Streamable HTTP対応のMCPクライアントを `http://127.0.0.1:8000/mcp` へ接続できます。起動ウィンドウが示す接続ファイルの `token` を `Authorization: Bearer …` ヘッダーに設定し、共有しないでください。入出力先も同じウィンドウに表示されます。
@@ -313,6 +331,12 @@ Set `includeVectorPsd: true` on `nazori_trace_png` to also save `trace-vector-pe
 - [GitHub](https://github.com/FURUYAN1234/clip-drop) · [note](https://note.com/happy_duck780/n/n8a38199a75db)
 
 ## ChangeLog / 更新履歴
+
+### v0.4.0
+
+- **Windows CLIP export / Windows版のクリスタ保存**. Save editable pen strokes, separate color fills, a hidden original, and residual raster ink as .clip from Image preview. / 画像プレビューから、編集用のペン線、色別の塗り、非表示の元絵、残りの線とベタを .clip に保存できます。
+- **Stroke analysis / 線の解析**. The new exporter uses local direction and width to resolve intersections and records per-point opacity. / 交差点の線を方向と太さから組み合わせ、制御点ごとの濃さも保持します。
+
 
 ### v0.3.1 (2026-12-03)
 
