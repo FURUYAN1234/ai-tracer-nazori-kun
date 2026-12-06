@@ -20,7 +20,8 @@ export async function checkClipPython(python) {
   if (!python) return false;
   try {
     await access(python);
-    return (await run(python, ['--probe'], 8000)).stdout.trim() === 'ready';
+    // The first run has to load freshly installed native image-processing modules.
+    return (await run(python, ['--probe'], 30_000)).stdout.trim() === 'ready';
   } catch {
     return false;
   }
