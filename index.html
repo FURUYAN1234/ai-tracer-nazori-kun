@@ -8,13 +8,13 @@
 <script>if(window.top===window.self){document.getElementById('app-frame-guard').remove();}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AIトレーサー なぞり君</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=7771e80ec100">
   <script defer src="contour-fit.js?v=0.4.0"></script>
   <script defer src="engine.js?v=0.4.0"></script>
   <script defer src="layered-svg.js?v=0.4.0"></script>
   <script defer src="psd.js?v=6a53120f815d"></script>
   <script defer src="raster-source.js"></script>
-  <script defer src="locale.js?v=0.4.0"></script>
+  <script defer src="locale.js?v=3cc1ff654b5f"></script>
   <script defer src="app.js?v=0.4.0"></script>
 </head>
 <body>
@@ -153,6 +153,11 @@
             <p id="export-size-note" class="hint"></p>
             <p id="export-help" class="hint"></p>
             <p id="export-status" class="hint" role="status"></p>
+            <div class="clip-guide">
+              <p id="clip-guide-note" class="hint">クリスタ形式（.clip）の保存には、Windowsローカル版の起動が必要です。</p>
+              <a class="manual-link" href="https://github.com/FURUYAN1234/ai-tracer-nazori-kun#edit-a-trace-in-clip-studio-paint--クリスタでトレスを編集する"
+                target="_blank" rel="noopener" aria-describedby="clip-guide-note">CLIP保存・Windows版の起動手順</a>
+            </div>
           </section>
         </div>
       </section>

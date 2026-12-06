@@ -159,6 +159,10 @@ button[aria-pressed='true'] { background: var(--sheet); border-color: var(--line
 #export { min-width: 78px; }
 #export-status { overflow-wrap: anywhere; }
 #export-help:empty, #export-status:empty, #export-size-note:empty { display: none; }
+.clip-guide { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.clip-guide .hint { margin: 0 0 7px; }
+.clip-guide .manual-link { font-size: 12px; white-space: normal; }
+html[data-clip-export] .clip-guide { display: none; }
 .highlight { display: block; font-size: 12px; margin-top: 12px; }
 .hint, .settings p { font-size: 12px; color: var(--muted); margin: 7px 0 0; }
 .settings { margin-top: 10px; }

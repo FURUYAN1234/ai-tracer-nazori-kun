@@ -67,6 +67,8 @@
     '配色 B': 'Palette B',
     '画像を保存': 'Save image',
     '保存形式': 'File format',
+    'クリスタ形式（.clip）の保存には、Windowsローカル版の起動が必要です。': 'To save in CLIP STUDIO PAINT format (.clip), run the Windows app locally.',
+    'CLIP保存・Windows版の起動手順': 'Windows setup for .clip export',
     '座標JSON': 'Coordinate JSON',
     '保存': 'Save',
     '保存サイズ': 'Output size',
