@@ -6,6 +6,8 @@
   const raster = window.NazoriRaster;
   const { translate: t, onChange: onLanguageChange } = window.NazoriLocale;
   const $ = id => document.getElementById(id);
+  const clipEnabled = document.documentElement.hasAttribute('data-clip-export');
+  if (clipEnabled) $('export-type').add(new Option('CLIP STUDIO PAINT (.clip)', 'clip'));
   const limit = 8;
   const roleLimit = 300;
   const duration = 16700;
@@ -674,6 +676,7 @@
     const formats = mode === 'source' ? ['png']
       : mode === 'ink' && panelHasColor(panel) ? ['png', 'psd', 'svg', 'layered-svg', 'vector-psd']
         : ['png', 'psd', 'svg', 'layered-svg', 'vector-psd', 'json'];
+    if (clipEnabled && mode !== 'source') formats.push('clip');
     const field = $('export-type');
     for (const option of field.options) {
       option.hidden = option.disabled = !formats.includes(option.value);
@@ -711,6 +714,11 @@
         'The original exceeds the 16-million-pixel export limit. The output size is ' + size + '.')
         : t('保存寸法は ' + size + ' です。', 'The output size is ' + size + '.');
     const format = $('export-type').value;
+    if (format === 'clip') {
+      $('export-help').textContent = t('クリスタで修正できる線と色別の塗りを保存します。ベタや分けにくい線は画像レイヤーに残し、元絵は非表示で収めます。',
+        'Saves editable strokes and separate color layers. Fills and ambiguous lines stay on a raster layer. The original is hidden.');
+      return;
+    }
     if (format === 'psd') {
       $('export-help').textContent = mode === 'ink' && panelHasColor(panel)
         ? t('白地に線を表示して開きます。「塗り（色別）」を表示すると' + exportLabels[exportSelection.variant] + 'の色を戻せます。',
@@ -787,6 +795,32 @@
     if (!opener) return;
     // Re-rendered canvases and thumbnails replace the old controls.
     $('view').querySelector('[data-export-key="' + opener.dataset.exportKey + '"]')?.focus();
+  }
+
+  function clipPreviewPayload({ panel, mode, variant }) {
+    const model = geometry(panel);
+    const colorMode = mode === 'ink' ? variant : mode;
+    const roles = colorMode === 'ink' ? [] : panelRoles(panel).map(role => ({ ...role, hex: role[colorMode] }));
+    const layers = E.makeLayers(styled(model), model.layout, assignedColors(panel, model.layout), roles, 240 * 1024 * 1024 - panel.rgba.byteLength);
+    return E.clipPayload(panel, layers, mode === 'ink');
+  }
+
+  async function saveClip(payload, filename) {
+    if (payload.size > 128 * 1024 * 1024) throw new Error(t('CLIP保存の容量上限を超えました。プレビュー寸法か小さい画像を選んでください。',
+      'This CLIP exceeds the size limit. Choose Preview size or use a smaller image.'));
+    const response = await fetch('/clip-export', { method: 'POST', body: payload, signal: AbortSignal.timeout(135000) });
+    if (!response.ok) {
+      const code = await response.text();
+      const errors = {
+        'clip-setup': ['CLIP保存の初回設定が必要です。start_nazori.bat --setup-clip を実行してください。', 'Run start_nazori.bat --setup-clip to enable CLIP export.'],
+        'clip-size': ['CLIP保存の容量上限を超えました。プレビュー寸法か小さい画像を選んでください。', 'This CLIP exceeds the size limit. Choose Preview size or use a smaller image.'],
+        'clip-complex': ['線が複雑すぎるため、プレビュー寸法でお試しください。', 'The ink is too complex. Try Preview size.'],
+        'clip-busy': ['別のCLIPを保存中です。終了後にもう一度お試しください。', 'Another CLIP is being saved. Try again when it finishes.'],
+      };
+      const [ja, en] = errors[code] ?? ['CLIPを作成できませんでした。', 'Could not create the CLIP document.'];
+      throw new Error(t(ja, en));
+    }
+    downloadExport(await response.blob(), filename);
   }
 
   function vectorPsdSuffix(panel, mode) {
@@ -1484,14 +1518,20 @@
     const { panel, mode, variant } = target;
     const type = $('export-type').value;
     if ($('export-type').selectedOptions[0]?.disabled) return;
-    if (panel.originalFile && $('export-size').value === 'original') {
+    const original = panel.originalFile && $('export-size').value === 'original';
+    if (original || type === 'clip') {
       savingExport = true;
       const locked = ['export', 'export-type', 'export-size', 'close-export', 'import', 'open-project', 'save-project',
         'work-screen', 'image-screen'].map($);
       const previous = locked.map(input => input.disabled);
       locked.forEach(input => { input.disabled = true; });
-      writeMessage('export-status', '元寸で処理中…');
+      writeMessage('export-status', type === 'clip' ? t('CLIPを書き出し中…', 'Writing CLIP…') : '元寸で処理中…');
       try {
+        if (type === 'clip') {
+          const payload = original ? await originalExport(panel, mode, type, variant) : await clipPreviewPayload(target);
+          await saveClip(payload, panel.name + rasterPsdSuffix(panel, mode) + (original ? '-original' : '') + '.clip');
+          return;
+        }
         const blob = await originalExport(panel, mode, type, variant);
         const suffix = type === 'vector-psd' ? vectorPsdSuffix(panel, mode) : type === 'psd' ? rasterPsdSuffix(panel, mode)
           : type === 'png' ? '-' + mode : type === 'json' ? '-coordinates'

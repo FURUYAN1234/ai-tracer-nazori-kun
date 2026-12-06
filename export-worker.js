@@ -57,7 +57,7 @@ self.onmessage = async ({ data: { file, originalWidth, originalHeight, panel, ro
       blob = new Blob([engine.makeSvg(shape, paths, [])], { type: 'image/svg+xml' });
     } else {
       const layout = engine.segment(image, threshold, edits.barriers, limits.regions);
-      const colorMode = mode === 'ink' && type === 'psd' ? variant : mode;
+      const colorMode = mode === 'ink' && (type === 'psd' || type === 'clip') ? variant : mode;
       const assignments = colorMode === 'ink' ? new Map() : engine.resolveColors(layout, edits.markers, panel.sourceRoles);
       const selected = colorMode === 'ink' ? [] : roles.map(role => ({ ...role, hex: role[colorMode] }));
       const colors = mode === 'ink' ? {} : Object.fromEntries(selected.filter(role => !role.hidden).map(role => [role.id, role.hex]));
@@ -65,6 +65,10 @@ self.onmessage = async ({ data: { file, originalWidth, originalHeight, panel, ro
         const paths = pen === 'original' ? contours : engine.traceInk(styled, 192, limits.edges);
         const stack = engine.makeLayers(styled, layout, assignments, selected, limits.layerBytes);
         blob = new Blob([engine.makeSvg(shape, paths, stack, limits.edges)], { type: 'image/svg+xml' });
+      } else if (type === 'clip') {
+        const base = engine.makeLayers(styled, layout, assignments, selected, limits.layerBytes - image.rgba.byteLength);
+        const source = await raster.readPngSource(file, width, height);
+        blob = await engine.clipPayload({ ...image, ...source }, base, mode === 'ink');
       } else if (type === 'vector-psd') {
         const paths = pen === 'original' ? contours : engine.traceInk(styled, 192, limits.edges);
         const base = engine.makeLayers(styled, layout, assignments, selected, limits.layerBytes - image.rgba.byteLength);
