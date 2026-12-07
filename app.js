@@ -812,7 +812,7 @@
     if (!response.ok) {
       const code = await response.text();
       const errors = {
-        'clip-setup': ['CLIP保存の初回設定が必要です。start_nazori.bat --setup-clip を実行してください。', 'Run start_nazori.bat --setup-clip to enable CLIP export.'],
+        'clip-setup': ['CLIP保存の準備が必要です。起動ウィンドウを閉じ、インターネットに接続した状態で start_nazori.bat をダブルクリックしてください。', 'Close the launcher, connect to the internet, and double-click start_nazori.bat to prepare CLIP export.'],
         'clip-size': ['CLIP保存の容量上限を超えました。プレビュー寸法か小さい画像を選んでください。', 'This CLIP exceeds the size limit. Choose Preview size or use a smaller image.'],
         'clip-complex': ['線が複雑すぎるため、プレビュー寸法でお試しください。', 'The ink is too complex. Try Preview size.'],
         'clip-busy': ['別のCLIPを保存中です。終了後にもう一度お試しください。', 'Another CLIP is being saved. Try again when it finishes.'],
