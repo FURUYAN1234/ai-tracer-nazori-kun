@@ -1,9 +1,9 @@
 # AI Tracer Nazori-kun / AIトレーサー なぞり君
 
 [![Open the web app / Webアプリを開く](docs/assets/button-open.png)](https://furuyan1234.github.io/ai-tracer-nazori-kun/)
-<a href="https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.4.1.zip"><img src="docs/assets/button-download-zip.png" alt="Download the v0.4.1 source ZIP / v0.4.1のソースZIPをダウンロード" width="232" height="53"></a>
-[![Download the bilingual manual PDF / 日英操作マニュアルPDFをダウンロード](docs/assets/button-manual.png)](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/releases/latest/download/nazori-kun-manual.pdf)
-[![Download the Nazori-kun skill ZIP / なぞり君専用スキルをダウンロード](https://img.shields.io/badge/ZIP-Nazori--kun%20Skill%20%2F%20専用スキル-804376?style=for-the-badge)](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/releases/latest/download/nazori-kun-skill.zip)
+<a href="https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/heads/main.zip"><img src="docs/assets/button-download-zip.png" alt="Download the Windows source ZIP / Windows向けソースZIPをダウンロード" width="232" height="53"></a>
+[![Download the bilingual manual PDF / 日英操作マニュアルPDFをダウンロード](docs/assets/button-manual.png)](https://raw.githubusercontent.com/FURUYAN1234/ai-tracer-nazori-kun/main/downloads/nazori-kun-manual.pdf)
+[![Download the Nazori-kun skill ZIP / なぞり君専用スキルをダウンロード](https://img.shields.io/badge/ZIP-Nazori--kun%20Skill%20%2F%20専用スキル-804376?style=for-the-badge)](https://raw.githubusercontent.com/FURUYAN1234/ai-tracer-nazori-kun/main/downloads/nazori-kun-skill.zip)
 [![Read the illustrated note guide / noteの画像付き解説を読む](https://img.shields.io/badge/note-Illustrated%20Guide%20%2F%20画像付き解説-804376?style=for-the-badge)](https://note.com/happy_duck780/n/n75301de9493a)
 
 **To save a `.clip` file, run the Windows app locally.** The web demo supports tracing and browser export formats such as PNG, PSD and SVG. / **クリスタ形式（`.clip`）の保存には、Windowsローカル版の起動が必要です。** WebデモではトレスとPNG・PSD・SVGなどの保存を試せます。
@@ -18,7 +18,7 @@ The browser runs the entire drawing pipeline locally with explicit algorithms an
 
 ### Windows launcher / Windowsのバッチ起動
 
-1. [Download the v0.4.1 source ZIP / v0.4.1のソースZIPをダウンロード](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.4.1.zip) and choose **Extract All**. / ZIPを保存して右クリックし、**すべて展開**を選びます。
+1. [Download the Windows source ZIP / Windows向けソースZIPをダウンロード](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/heads/main.zip) and choose **Extract All**. This ZIP contains the current source. Versioned packages are listed in Releases. / ZIPを保存して右クリックし、**すべて展開**を選びます。このZIPには現在のソースが入っています。バージョンを指定する場合はリリース一覧から取得できます。
 2. Connect to the internet and double-click `start_nazori.bat` in the extracted folder. On first launch it downloads and verifies the Node.js and Python components, including the CLIP exporter. It also checks the official GitHub release and verifies any update. / インターネットに接続し、展開先の `start_nazori.bat` をダブルクリックします。初回はCLIP保存に使うものも含め、Node.jsとPythonの実行環境を自動で取得・検証します。公式GitHubの最新版を確認し、更新ファイルも検証します。
 3. When setup finishes, the browser opens `http://127.0.0.1:8000/` and a local MCP endpoint becomes available. Keep the launch window open while you work. Press Ctrl+C there to stop. / 準備ができるとブラウザーで `http://127.0.0.1:8000/` が開き、ローカルMCPも起動します。使用中は起動ウィンドウを開いたままにします。終了はそのウィンドウでCtrl+Cです。
 

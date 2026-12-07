@@ -1,6 +1,6 @@
 ---
 name: nazori-kun
-description: Use AI Tracer Nazori-kun (AIトレーサー なぞり君) to trace an existing illustration, recover flat colors, preview the inking and coloring replay, choose a PNG, PSD, SVG or JSON export, or process a local PNG with the app's MCP server.
+description: Use AI Tracer Nazori-kun (AIトレーサー なぞり君) to trace an illustration, recover flat colors, preview replay, export PNG, PSD, SVG or JSON, save editable CLIP on Windows, or process a local PNG through MCP.
 ---
 
 # AI Tracer Nazori-kun
@@ -18,6 +18,14 @@ Use the [web app](https://furuyan1234.github.io/ai-tracer-nazori-kun/) for inter
 - The browser preview has a maximum 1,600 px long edge. For larger artwork, select **Original size / 元寸** when offered. If the original exceeds the 16 million pixel limit or the contour or color complexity limit, use **Preview size / プレビュー寸法** and state the dimensions delivered.
 
 Choose PNG for final pixels, **SVG (outlines)** to edit the silhouette, and **SVG (variable width)** to move, bend or change the local width of a fitted stroke in Inkscape. All three are local exports. Color and line layers in the variable-width file can be edited separately.
+
+## Save an editable CLIP document on Windows
+
+1. Get the Windows source ZIP from the [official repository](https://github.com/FURUYAN1234/ai-tracer-nazori-kun) and extract the entire ZIP. Use v0.4.1 or later for automatic setup. Connect to the internet on the first launch and double-click `start_nazori.bat`. Wait for the launcher to open the local app at `http://127.0.0.1:8000/` by default. The launcher prepares Node.js and the CLIP runtime under the current Windows user. Setup needs no separate installer, administrator access or setup command. Keep the launch window open while using the app. After setup, the installed components also work offline.
+2. Trace the illustration in the local app. On **Palette A / 配色A**, **Palette B / 配色B**, or **Line art / 線画**, open **Save… / 保存…**. In **Image preview / 画像プレビュー**, select **CLIP STUDIO PAINT (.clip)** under **File format / 保存形式**, then select **Save / 保存**. Palette exports keep the selected fills visible. Line art opens on white paper with recovered color layers hidden. If the original-size export exceeds the processing limit, select **Preview size / プレビュー寸法** and report the delivered dimensions.
+3. Verify the downloaded `.clip`. Look for **ペン線（ベクター）** (editable strokes), remaining raster ink, separate color fills when present, the hidden original, and paper. When CLIP STUDIO PAINT is available, open the file and use the Object tool to select a stroke or the Line Width tool to adjust it. Report the check actually performed.
+
+Use the Windows local app's save menu for CLIP. If the option is absent, check that the browser is on the loopback address and that the current local version is running. If first setup was interrupted, reconnect and double-click the same batch again. Save any open project before replacing an earlier local session.
 
 ## Use local MCP for a PNG
 
