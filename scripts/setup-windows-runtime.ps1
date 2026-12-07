@@ -11,6 +11,24 @@ $manifest = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'windows-runt
 $downloads = Join-Path $DataDir 'runtime-downloads'
 [void][IO.Directory]::CreateDirectory($downloads)
 
+function Find-InstalledNode([string]$architecture) {
+    $package = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../package.json') | ConvertFrom-Json
+    $requirement = [string]$package.engines.node
+    if ($requirement -notmatch '^>=\s*(\d+\.\d+(?:\.\d+)?)$') { return }
+    $minimum = [version]$Matches[1]
+    foreach ($entry in Get-Command node.exe -CommandType Application -All -ErrorAction SilentlyContinue) {
+        $path = $entry.Source
+        if (-not [IO.Path]::IsPathRooted($path) -or $path -match '[\\/]WindowsApps[\\/]' -or
+            -not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        try {
+            $identity = & $path -p 'process.versions.node + String.fromCharCode(124) + process.arch' 2>$null
+            if ($LASTEXITCODE -ne 0 -or $identity -notmatch '^(\d+\.\d+\.\d+)\|(x64|arm64)$') { continue }
+            if ([version]$Matches[1] -ge $minimum -and $Matches[2] -eq $architecture) { return $path }
+        } catch {
+            continue
+        }
+    }
+}
 function Test-Artifact($path, $sha256) {
     (Test-Path -LiteralPath $path -PathType Leaf) -and
         (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -eq $sha256
@@ -72,6 +90,12 @@ try {
         $runtimeDir = Join-Path $DataDir "node-$($manifest.node.version)-$($arch.ToLowerInvariant())"
         $node = Join-Path $runtimeDir 'node.exe'
         if (-not (Test-Artifact $node $asset.sha256)) {
+            $nodeArch = if ($arch -eq 'AMD64') { 'x64' } else { 'arm64' }
+            $installedNode = Find-InstalledNode $nodeArch
+            if ($installedNode) {
+                [Console]::Error.WriteLine('Reusing an installed Node.js supported by Nazori-kun.')
+                return $installedNode
+            }
             $file = Get-Artifact $asset
             [void][IO.Directory]::CreateDirectory($runtimeDir)
             $temp = "$node.pending"

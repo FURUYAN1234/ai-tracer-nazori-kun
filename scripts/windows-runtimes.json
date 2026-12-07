@@ -13,7 +13,7 @@
     }
   },
   "clip": {
-    "directory": "clip-runtime-3.13.17-1",
+    "directory": "clip-runtime-3.13.17-2",
     "python": {
       "file": "python-3.13.17-embed-amd64.zip",
       "url": "https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-amd64.zip",
@@ -41,9 +41,9 @@
         "sha256": "0030d386a9a06dee3565298b4a734b68589749a544acbb6c412dc9e2489ec6ec"
       },
       {
-        "file": "pillow-12.2.0-cp313-cp313-win_amd64.whl",
-        "url": "https://files.pythonhosted.org/packages/3f/82/8a3739a5e470b3c6cbb1d21d315800d8e16bff503d1f16b03a4ec3212786/pillow-12.2.0-cp313-cp313-win_amd64.whl",
-        "sha256": "390ede346628ccc626e5730107cde16c42d3836b89662a115a921f28440e6a3b"
+        "file": "pillow-12.3.0-cp313-cp313-win_amd64.whl",
+        "url": "https://files.pythonhosted.org/packages/a6/9b/7a58e61d62be561da3a356fe2384d4059a6345fc130e23ef1c36a5b81d24/pillow-12.3.0-cp313-cp313-win_amd64.whl",
+        "sha256": "1cca606cd25738df4ed873d5ad46bbdb3d83b5cbca291f6b4ff13a4df6b0bbe8"
       },
       {
         "file": "imageio-2.37.2-py3-none-any.whl",

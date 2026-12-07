@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { access, lstat, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -16,13 +16,19 @@ function run(python, args, timeout) {
   return execute(python, ['-I', '-B', entry, ...args], { timeout, maxBuffer: 64 * 1024, windowsHide: true });
 }
 
-export async function checkClipPython(python) {
+export async function checkClipPython(python, { reportTimeout = false } = {}) {
   if (!python) return false;
   try {
-    await access(python);
-    // The first run has to load freshly installed native image-processing modules.
-    return (await run(python, ['--probe'], 30_000)).stdout.trim() === 'ready';
-  } catch {
+    if (!(await lstat(python)).isFile()) return false;
+    // A cold launch can spend over 30 seconds loading native image-processing libraries.
+    return (await run(python, ['--probe'], 120_000)).stdout.trim() === 'ready';
+  } catch (error) {
+    if (reportTimeout && error.killed) {
+      throw Object.assign(new Error('The existing CLIP runtime did not finish starting. Open start_nazori.bat again.'), {
+        code: 'CLIP_RUNTIME_TIMEOUT',
+        cause: error,
+      });
+    }
     return false;
   }
 }

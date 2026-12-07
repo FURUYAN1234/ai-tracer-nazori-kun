@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkClipPython } from './clip-backend.mjs';
 
@@ -11,16 +11,36 @@ function legacyRuntime(dataDir) {
   return join(dataDir, 'clip-runtime-v1', 'Scripts', 'python.exe');
 }
 
-export function clipRuntimePath(dataDir) {
-  const managed = join(dataDir, manifest.clip.directory, 'python.exe');
-  return existsSync(managed) ? managed : legacyRuntime(dataDir);
+export async function clipRuntimePath(dataDir, { reportTimeout = false } = {}) {
+  const manga = join(dirname(dataDir), 'SuperFURU-Manga');
+  const installed = process.platform === 'win32' ? (process.env.PATH || '').split(delimiter)
+    .map(directory => directory.trim().replace(/^"(.*)"$/, '$1'))
+    .filter(directory => isAbsolute(directory) && !/[\\/]WindowsApps(?:[\\/]|$)/i.test(directory))
+    .map(directory => join(directory, 'python.exe')) : [];
+  const candidates = new Set([
+    join(dataDir, manifest.clip.directory, 'python.exe'),
+    join(manga, 'clip-runtime-v2', 'tools', 'python.exe'),
+    legacyRuntime(dataDir),
+    legacyRuntime(manga),
+    ...installed,
+  ]);
+  let timedOut;
+  for (const python of candidates) {
+    try {
+      if (await checkClipPython(python, { reportTimeout })) return python;
+    } catch (error) {
+      if (error.code !== 'CLIP_RUNTIME_TIMEOUT') throw error;
+      timedOut ??= error;
+    }
+  }
+  if (timedOut) throw timedOut;
+  return null;
 }
 
 export async function setupClip(dataDir, { offline = false } = {}) {
+  const existing = await clipRuntimePath(dataDir, { reportTimeout: true });
+  if (existing) return existing;
   const managed = join(dataDir, manifest.clip.directory, 'python.exe');
-  if (await checkClipPython(managed)) return managed;
-  const legacy = legacyRuntime(dataDir);
-  if (await checkClipPython(legacy)) return legacy;
 
   const powershell = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const child = spawn(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', setup,

@@ -1,6 +1,6 @@
 {
   "name": "ai-tracer-nazori-kun",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "description": "AIトレーサー なぞり君 | Local perimeter-based inking and palette replay",
   "license": "MIT",

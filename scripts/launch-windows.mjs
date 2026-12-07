@@ -245,7 +245,7 @@ async function main(args) {
   } catch (error) {
     if (!values.offline) throw error;
     console.error(error.message);
-    clipPython = clipRuntimePath(home);
+    if (error.code !== 'CLIP_RUNTIME_TIMEOUT') clipPython = await clipRuntimePath(home);
   }
   if (await reuseRunning()) return;
   let local;

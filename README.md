@@ -19,7 +19,7 @@ The browser runs the entire drawing pipeline locally with explicit algorithms an
 ### Windows launcher / Windowsのバッチ起動
 
 1. [Download the Windows source ZIP / Windows向けソースZIPをダウンロード](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/heads/main.zip) and choose **Extract All**. This ZIP contains the current source. Versioned packages are listed in Releases. / ZIPを保存して右クリックし、**すべて展開**を選びます。このZIPには現在のソースが入っています。バージョンを指定する場合はリリース一覧から取得できます。
-2. Connect to the internet and double-click `start_nazori.bat` in the extracted folder. On first launch it downloads and verifies the Node.js and Python components, including the CLIP exporter. It also checks the official GitHub release and verifies any update. / インターネットに接続し、展開先の `start_nazori.bat` をダブルクリックします。初回はCLIP保存に使うものも含め、Node.jsとPythonの実行環境を自動で取得・検証します。公式GitHubの最新版を確認し、更新ファイルも検証します。
+2. Connect to the internet and double-click `start_nazori.bat` in the extracted folder. The launcher uses an installed Node.js 22.15 or later that matches your Windows architecture. It also reuses an existing Python environment if it passes the CLIP export check. That includes the runtime set up by Super FURU AI 4-koma System. Missing components are downloaded and verified automatically. It also checks the official GitHub release and verifies any update. / インターネットに接続し、展開先の `start_nazori.bat` をダブルクリックします。Windowsのアーキテクチャーに合うNode.js 22.15以降と、CLIP保存の動作確認を通ったPythonがあれば再利用します。Super FURU AI 4-koma Systemが用意したCLIP保存用の環境も使えます。不足する部品は自動で取得・検証します。公式GitHubの最新版を確認し、更新ファイルも検証します。
 3. When setup finishes, the browser opens `http://127.0.0.1:8000/` and a local MCP endpoint becomes available. Keep the launch window open while you work. Press Ctrl+C there to stop. / 準備ができるとブラウザーで `http://127.0.0.1:8000/` が開き、ローカルMCPも起動します。使用中は起動ウィンドウを開いたままにします。終了はそのウィンドウでCtrl+Cです。
 
 The launcher runs on Windows x64 or Windows 11 ARM64. It keeps the runtimes, app versions, and a separate MCP workspace under `%LOCALAPPDATA%\NazoriKun`. Setup requires no administrator access, separate installers, or terminal commands. The app can be operated manually. / Windows x64またはWindows 11 ARM64で動きます。実行環境、アプリのバージョン、MCP専用フォルダーは `%LOCALAPPDATA%\NazoriKun` に置きます。管理者権限、別途のインストール、コマンド入力は不要です。通常の画面操作はエージェントなしで使えます。
@@ -328,6 +328,10 @@ Set `includeVectorPsd: true` on `nazori_trace_png` to also save `trace-vector-pe
 - [GitHub](https://github.com/FURUYAN1234/clip-drop) · [note](https://note.com/happy_duck780/n/n8a38199a75db)
 
 ## ChangeLog / 更新履歴
+
+### v0.4.2
+
+- Windows setup reuses a compatible Node.js installation and a Python environment verified for CLIP export, including one installed by Super FURU AI 4-koma System. / Windowsの起動時に、対応するNode.jsとクリスタ保存の動作確認を通ったPython環境を再利用します。Super FURU AI 4-koma Systemで準備した環境も対象です。
 
 ### v0.4.1
 
