@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { access, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { project, publicFiles } from './build-public.mjs';
 
@@ -17,6 +18,7 @@ export const releaseFiles = [
   'start_nazori.bat', 'package.json', 'index.html', 'mcp.cjs', 'png.cjs',
   'scripts/launch-windows.mjs', 'scripts/local-server.mjs', 'scripts/build-public.mjs', 'scripts/web-security.mjs',
   'scripts/clip-backend.mjs', 'scripts/setup-clip.mjs', 'scripts/clip_export.py', 'scripts/clip_strokes.py',
+  'scripts/bootstrap-windows.ps1', 'scripts/setup-windows-runtime.ps1', 'scripts/windows-runtimes.json',
   'scripts/clip-requirements.txt', 'vendor/clipvec/LICENSE', 'vendor/clipvec/UPSTREAM.md',
   ...['__init__.py', 'brush.py', 'container.py', 'document.py', 'raster.py', 'schema.py',
     'vector.py', 'templates/empty_vector.clip'].map(name => 'vendor/clipvec/clipvec/' + name),
@@ -206,7 +208,7 @@ async function main(args) {
   const home = join(process.env.LOCALAPPDATA, 'NazoriKun');
   if (values['setup-clip']) {
     const { setupClip } = await import('./setup-clip.mjs');
-    await setupClip(home);
+    await setupClip(home, { offline: values.offline });
     console.log('CLIP export is ready.');
     return;
   }
@@ -216,14 +218,15 @@ async function main(args) {
   const url = `http://127.0.0.1:${port}/`;
   const connection = join(home, `connection-${port}.json`);
 
-  if (!values.mcp) {
+  async function reuseRunning() {
     const running = await readRunning(connection, url, workspace);
     if (running) {
       console.log(`Nazori-kun v${running} is already running at ${url}`);
       if (!values['no-browser']) openBrowser(url);
-      return;
     }
+    return running;
   }
+  if (!values.mcp && await reuseRunning()) return;
   const installed = await prepareInstallation({ home, offline: values.offline });
   if (values.mcp) {
     const child = spawn(process.execPath, [join(installed.root, 'mcp.cjs'), '--workspace', workspace], { stdio: 'inherit' });
@@ -235,13 +238,28 @@ async function main(args) {
   }
 
   const { startLocalServer } = await import(pathToFileURL(join(installed.root, 'scripts/local-server.mjs')));
-  const { clipRuntimePath } = await import(pathToFileURL(join(installed.root, 'scripts/setup-clip.mjs')));
+  const { clipRuntimePath, setupClip } = await import(pathToFileURL(join(installed.root, 'scripts/setup-clip.mjs')));
+  let clipPython;
+  try {
+    clipPython = await setupClip(home, { offline: values.offline });
+  } catch (error) {
+    if (!values.offline) throw error;
+    console.error(error.message);
+    clipPython = clipRuntimePath(home);
+  }
+  if (await reuseRunning()) return;
   let local;
   try {
     local = await startLocalServer({ dist: join(installed.root, 'dist'), workspace, port,
-      version: installed.version, clipPython: clipRuntimePath(home) });
+      version: installed.version, clipPython });
   } catch (error) {
-    if (error.code === 'EADDRINUSE') throw new Error(`Port ${port} is in use. Choose a different --port or close the earlier session.`);
+    if (error.code === 'EADDRINUSE') {
+      for (let attempt = 0; attempt < 10; attempt++) {
+        if (await reuseRunning()) return;
+        await delay(100);
+      }
+      throw new Error(`Port ${port} is in use. Choose a different --port or close the earlier session.`);
+    }
     throw error;
   }
   const temp = join(home, '.connection-' + randomUUID() + '.json');

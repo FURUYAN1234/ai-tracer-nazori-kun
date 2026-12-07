@@ -8,7 +8,8 @@ import { buildPublic } from '../scripts/build-public.mjs';
 
 test('the source ZIP contains a double-click Windows launcher', async () => {
   const batch = await readFile(new URL('../start_nazori.bat', import.meta.url), 'utf8');
-  assert.match(batch, /"%~dp0scripts\\launch-windows\.mjs" %\*/);
+  assert.match(batch, /"%~dp0scripts\\bootstrap-windows\.ps1" %\*/);
+  assert.doesNotMatch(batch, /where node\.exe/);
 });
 
 test('Windows local server serves the app and runs an authenticated, workspace-scoped MCP session', async () => {

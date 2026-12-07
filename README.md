@@ -1,7 +1,7 @@
 # AI Tracer Nazori-kun / AIトレーサー なぞり君
 
 [![Open the web app / Webアプリを開く](docs/assets/button-open.png)](https://furuyan1234.github.io/ai-tracer-nazori-kun/)
-<a href="https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.4.0.zip"><img src="docs/assets/button-download-zip.png" alt="Download the v0.4.0 source ZIP / v0.4.0のソースZIPをダウンロード" width="232" height="53"></a>
+<a href="https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.4.1.zip"><img src="docs/assets/button-download-zip.png" alt="Download the v0.4.1 source ZIP / v0.4.1のソースZIPをダウンロード" width="232" height="53"></a>
 [![Download the bilingual manual PDF / 日英操作マニュアルPDFをダウンロード](docs/assets/button-manual.png)](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/releases/latest/download/nazori-kun-manual.pdf)
 [![Download the Nazori-kun skill ZIP / なぞり君専用スキルをダウンロード](https://img.shields.io/badge/ZIP-Nazori--kun%20Skill%20%2F%20専用スキル-804376?style=for-the-badge)](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/releases/latest/download/nazori-kun-skill.zip)
 [![Read the illustrated note guide / noteの画像付き解説を読む](https://img.shields.io/badge/note-Illustrated%20Guide%20%2F%20画像付き解説-804376?style=for-the-badge)](https://note.com/happy_duck780/n/n75301de9493a)
@@ -18,22 +18,17 @@ The browser runs the entire drawing pipeline locally with explicit algorithms an
 
 ### Windows launcher / Windowsのバッチ起動
 
-1. Install [Node.js](https://nodejs.org/) 22.15 or later. / [Node.js](https://nodejs.org/) 22.15以降をインストールします。
-2. [Download the v0.4.0 source ZIP / v0.4.0のソースZIPをダウンロード](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.4.0.zip) and choose **Extract All**. / ZIPを保存して右クリックし、 **すべて展開** を選びます。
-3. Double-click `start_nazori.bat` in the extracted folder. The launcher checks the official GitHub release, verifies updated files, and opens the app at `http://127.0.0.1:8000/`. It also starts a local MCP endpoint. / 展開先の `start_nazori.bat` をダブルクリックします。公式GitHubの最新版を確認し、更新ファイルを検証してからブラウザーで `http://127.0.0.1:8000/` を開きます。同時にローカルMCPの接続先が立ち上がります。
-4. Keep the console open while using the local app. Press Ctrl+C there to stop. If an update fails, the launcher uses a working version. / 使用中は起動ウィンドウを開いたままにします。終了はそのウィンドウでCtrl+Cです。更新に失敗した場合は、起動できる版を使います。
+1. [Download the v0.4.1 source ZIP / v0.4.1のソースZIPをダウンロード](https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/tags/v0.4.1.zip) and choose **Extract All**. / ZIPを保存して右クリックし、**すべて展開**を選びます。
+2. Connect to the internet and double-click `start_nazori.bat` in the extracted folder. On first launch it downloads and verifies the Node.js and Python components, including the CLIP exporter. It also checks the official GitHub release and verifies any update. / インターネットに接続し、展開先の `start_nazori.bat` をダブルクリックします。初回はCLIP保存に使うものも含め、Node.jsとPythonの実行環境を自動で取得・検証します。公式GitHubの最新版を確認し、更新ファイルも検証します。
+3. When setup finishes, the browser opens `http://127.0.0.1:8000/` and a local MCP endpoint becomes available. Keep the launch window open while you work. Press Ctrl+C there to stop. / 準備ができるとブラウザーで `http://127.0.0.1:8000/` が開き、ローカルMCPも起動します。使用中は起動ウィンドウを開いたままにします。終了はそのウィンドウでCtrl+Cです。
 
-The launcher keeps versions and a separate MCP workspace under `%LOCALAPPDATA%\NazoriKun`. Node.js is the only prerequisite for tracing and the browser export formats on Windows. The app can be operated manually. / 実行用のバージョンとMCP専用フォルダーは `%LOCALAPPDATA%\NazoriKun` に置きます。Windowsでトレスや既存のブラウザー保存形式を使うために必要なのはNode.jsです。通常の画面操作はエージェントなしで使えます。
+The launcher runs on Windows x64 or Windows 11 ARM64. It keeps the runtimes, app versions, and a separate MCP workspace under `%LOCALAPPDATA%\NazoriKun`. Setup requires no administrator access, separate installers, or terminal commands. The app can be operated manually. / Windows x64またはWindows 11 ARM64で動きます。実行環境、アプリのバージョン、MCP専用フォルダーは `%LOCALAPPDATA%\NazoriKun` に置きます。管理者権限、別途のインストール、コマンド入力は不要です。通常の画面操作はエージェントなしで使えます。
+
+Once setup finishes, the launcher can reuse the installed components offline. If an app update fails, it uses a working local version. If the first download is interrupted, reconnect and double-click the batch again. / 初回の準備が完了すると、オフラインでも導入済みの実行環境を使って起動できます。アプリの更新に失敗した場合は、起動できる手元の版を使います。初回のダウンロードが中断されたときは、接続を確認してもう一度バッチをダブルクリックしてください。
 
 ### Edit a trace in CLIP STUDIO PAINT / クリスタでトレスを編集する
 
-CLIP export requires running the Windows app locally. For the first setup, install 64-bit Python 3.10 through 3.13 with Python Launcher, then run the following command once from the extracted app folder. / クリスタ形式（`.clip`）で保存するにはWindowsローカル版を起動してください。初回は64ビット版 Python 3.10〜3.13とPython Launcherを用意し、展開先で次のコマンドを一度実行します。
-
-```powershell
-.\start_nazori.bat --setup-clip
-```
-
-After `CLIP export is ready.` appears, launch the Windows app, trace an illustration, and select **CLIP STUDIO PAINT (.clip)** under **File format**. Start with Palette A or B to keep its fills visible, or open the line-art result to start on white paper with the fills hidden. / `CLIP export is ready.` と表示されたらWindows版を起動し、トレス結果の **保存形式** で **CLIP STUDIO PAINT (.clip)** を選びます。配色A・Bを選ぶと塗りが見える状態で保存でき、線画を選ぶと色別の塗りを非表示にした白地で開きます。
+Launch the Windows app from `start_nazori.bat`, trace an illustration, and select **CLIP STUDIO PAINT (.clip)** under **File format**. Start with Palette A or B to keep its fills visible, or open the line-art result to start on white paper with the fills hidden. / `start_nazori.bat` からWindowsローカル版を起動し、イラストをトレスします。トレス結果の**保存形式**で **CLIP STUDIO PAINT (.clip)** を選びます。配色A・Bを選ぶと塗りが見える状態で保存でき、線画を選ぶと色別の塗りを非表示にした白地で開きます。
 
 In CLIP STUDIO PAINT, select **ペン線（ベクター）** and use the Object tool to move a fitted stroke or the Line Width tool to adjust it. Separate raster layers hold the remaining black areas, the color fills, the hidden original and the paper. If an original-size export exceeds the processing limits, switch to **Preview size**. The local service keeps the artwork on your computer. / クリスタで **ペン線（ベクター）** を選び、オブジェクトツールで線を動かしたり、線幅修正で太さを変えたりできます。残りの線とベタ、色別の塗り、非表示の元絵、用紙は別レイヤーです。元寸が処理の上限を超えるときは **プレビュー寸法** を選びます。原稿は端末内で処理します。
 
@@ -333,6 +328,10 @@ Set `includeVectorPsd: true` on `nazori_trace_png` to also save `trace-vector-pe
 - [GitHub](https://github.com/FURUYAN1234/clip-drop) · [note](https://note.com/happy_duck780/n/n8a38199a75db)
 
 ## ChangeLog / 更新履歴
+
+### v0.4.1
+
+- **One-step Windows setup / Windowsの初回セットアップを自動化**. Double-click `start_nazori.bat` to prepare the local app and CLIP export together. / `start_nazori.bat` をダブルクリックすると、ローカル版の起動とCLIP保存に必要な環境をまとめて準備します。
 
 ### v0.4.0
 

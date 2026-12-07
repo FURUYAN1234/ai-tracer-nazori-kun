@@ -1,6 +1,10 @@
-# AI Tracer Nazori-kun v0.4.0 Technical Report
+# AI Tracer Nazori-kun v0.4.1 Technical Report
 
 December 6, 2026 · FURU
+
+## Windows runtime setup in v0.4.1
+
+The Windows batch starts a per-user copy of Node.js. The launcher reuses a working CLIP environment from v0.4.0 or prepares an isolated CPython runtime with fixed versions of NumPy, SciPy, scikit-image, and their dependencies. It verifies each download against a SHA-256 value before use, and opens the app after checking that the CLIP exporter can load. The runtime files live under `%LOCALAPPDATA%\NazoriKun` and can be reused offline.
 
 ## Windows CLIP export in v0.4.0
 
