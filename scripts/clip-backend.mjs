@@ -40,7 +40,8 @@ export function createClipHandler(python, send) {
     busy = true;
     let folder;
     try {
-      if (!await checkClipPython(python)) return send(response, 503, 'clip-setup', { Connection: 'close' });
+      if (!python || !await access(python).then(() => true, () => false))
+        return send(response, 503, 'clip-setup', { Connection: 'close' });
       folder = await mkdtemp(join(tmpdir(), 'nazori-clip-'));
       const input = join(folder, 'layers.dat');
       const output = join(folder, 'export.clip');
@@ -56,6 +57,7 @@ export function createClipHandler(python, send) {
       const reason = error.stderr?.trim();
       if (reason === 'ink-too-complex') return send(response, 422, 'clip-complex');
       if (reason === 'invalid-image') return send(response, 400, 'clip-invalid');
+      if (!await checkClipPython(python)) return send(response, 503, 'clip-setup', { Connection: 'close' });
       return send(response, 500, 'clip-failed');
     } finally {
       busy = false;
