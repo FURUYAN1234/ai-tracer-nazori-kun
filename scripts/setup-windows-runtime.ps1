@@ -56,7 +56,7 @@ while ($true) {
         $lock = [IO.File]::Open($lockFile, 'OpenOrCreate', 'ReadWrite', 'None')
         break
     } catch [IO.IOException] {
-        if ([DateTime]::UtcNow -ge $deadline -or ($_.Exception.InnerException.HResult -band 0xffff) -ne 32) { throw }
+        if ([DateTime]::UtcNow -ge $deadline -or ($_.Exception.HResult -band 0xffff) -ne 32) { throw }
         Start-Sleep -Milliseconds 300
     }
 }
@@ -82,6 +82,9 @@ try {
         return $node
     }
 
+    if ($manifest.clip.directory -notmatch '^clip-runtime-[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$') {
+        throw 'Invalid private Python runtime directory.'
+    }
     $target = Join-Path $DataDir $manifest.clip.directory
     if (Test-ClipRuntime $target) { return }
     $stage = "$target.pending"
