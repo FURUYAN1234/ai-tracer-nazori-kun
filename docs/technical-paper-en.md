@@ -42,7 +42,7 @@ V(c)=3n_0(c)+\sum_{i=1}^{8}n_i(c),\quad Y(c)=\frac{54R+183G+19B}{256},\quad \Del
 Above +22 is a highlight, −15 through +22 is base color, and below −15 is shadow. To assign the darker shadow, require an intermediate candidate d satisfying both inequalities.
 
 ~~~math
-Y(c)+13<Y(d)<Y(b)-13,\qquad V(d)>0.08\,V(b)
+Y(c)+13 \lt Y(d) \lt Y(b)-13,\qquad V(d) \gt 0.08\,V(b)
 ~~~
 
 For example, let Y(b) = 180, Y(c) = 110 and V(b) = 1,000. An eligible tone at 145 with 90 votes supports a second shadow. With only 80 votes it fails the strict test. Connected areas of the same palette color then vote on a shared label. Inspect dark designs and gradients in isolation.

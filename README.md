@@ -216,7 +216,7 @@ Treat every ink pixel as a unit square. Keep the directed edges that touch backg
 
 ### 3. Local ink density and G-pen opacity / 局所インク密度とGペンの不透明度
 
-Let $B(x,y)=1-I(x,y)/255$ for the rebuilt ink value $I$. The engine builds a summed-area table $J(u,v)=\sum_{x<u,\,y<v}B(x,y)$. Four table lookups give the average ink density $s$ in the clipped window $[l,r)\times[t,b)$, with a radius of one to three pixels depending on image size. / 復元したインク値 $I$ を濃さ $B$ に変換し、二次元の累積和を作ります。画像の大きさに応じた半径1〜3画素の近傍について、累積和の四隅だけで平均インク密度 $s$ が求まります。
+Let $B(x,y)=1-I(x,y)/255$ for the rebuilt ink value $I$. The engine builds a summed-area table $J(u,v)=\sum_{x \lt u,\,y \lt v}B(x,y)$. Four table lookups give the average ink density $s$ in the clipped window $[l,r)\times[t,b)$, with a radius of one to three pixels depending on image size. / 復元したインク値 $I$ を濃さ $B$ に変換し、二次元の累積和を作ります。画像の大きさに応じた半径1〜3画素の近傍について、累積和の四隅だけで平均インク密度 $s$ が求まります。
 
 ```math
 s=\frac{J(r,b)-J(l,b)-J(r,t)+J(l,t)}{(r-l)(b-t)}.
@@ -296,7 +296,7 @@ V(c)=3n_0(c)+\sum_{i=1}^{8}n_i(c),\quad Y(c)=\frac{54R+183G+19B}{256},\quad \Del
 Above +22 is a highlight, −15 through +22 is base color, and below −15 is shadow. To assign the darker shadow, require an intermediate candidate d satisfying both inequalities. / Δ が22を超えればハイライト、−15以上22以下なら基本色、−15未満なら影です。影のうち、次の両方を満たす中間色 d があるときに2影と推定します。
 
 ~~~math
-Y(c)+13<Y(d)<Y(b)-13,\qquad V(d)>0.08\,V(b)
+Y(c)+13 \lt Y(d) \lt Y(b)-13,\qquad V(d) \gt 0.08\,V(b)
 ~~~
 
 For example, let Y(b) = 180, Y(c) = 110 and V(b) = 1,000. An eligible tone at 145 with 90 votes supports a second shadow. With only 80 votes it fails the strict test. Connected areas of the same palette color then vote on a shared label. Inspect dark designs and gradients in isolation. / 例えば基準の明るさが180、調べる色が110、基準が1,000票なら、明るさ145の中間色が90票あれば2影と判定できます。80票ちょうどでは条件を満たしません。続いて同じ代表色が上下左右につながる範囲で分類をそろえます。暗い模様やグラデーションでは単独表示で確かめてください。
