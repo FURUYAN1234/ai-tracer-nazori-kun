@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="style.css">
   <script defer src="contour-fit.js"></script>
   <script defer src="engine.js"></script>
+  <script defer src="separation.js"></script>
   <script defer src="layered-svg.js"></script>
   <script defer src="psd.js"></script>
   <script defer src="raster-source.js"></script>
@@ -128,6 +129,15 @@
           <figure id="export-image" class="art"></figure>
           <section class="export-panel" aria-labelledby="save-heading">
             <h2 id="save-heading">画像を保存</h2>
+            <section id="separate-controls">
+              <label class="split-toggle"><input type="checkbox" id="separate"> <strong id="split-title">元絵をレイヤー分解</strong></label>
+              <p class="hint" id="split-note"></p>
+              <div id="split-detail" hidden>
+                <label for="split-plane" id="split-label">表示する層</label>
+                <select id="split-plane"></select>
+                <p class="hint" id="split-stats" role="status"></p>
+              </div>
+            </section>
             <div class="export-controls">
               <div>
                 <label for="export-type">保存形式</label>

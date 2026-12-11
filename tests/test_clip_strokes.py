@@ -10,6 +10,52 @@ from skimage.draw import line
 
 
 class ClipStrokesTests(unittest.TestCase):
+    def test_crossing_preserves_both_directions(self):
+        y, x = np.mgrid[-100:101, -100:101]
+        for degree in (10, 15, 20, 25, 30, 45, 60, 90):
+            a = np.radians(degree)
+            base = (abs(y) <= 1) & (abs(x) <= 80)
+            slash = (abs(y*np.cos(a)-x*np.sin(a)) < 1.5) & (x*x+y*y <= 80**2)
+            for flip in (False, True):
+                ink = (base | slash).astype(np.uint8)*255
+                if flip:
+                    ink = ink.T
+                with self.subTest(degree=degree, flip=flip):
+                    strokes, residual = split_ink(ink)
+                    self.assertEqual(len(strokes), 2)
+                    for s in strokes:
+                        self.assertGreater(np.linalg.norm(s[-1,:2]-s[0,:2]), 145)
+                        self.assertLess(np.linalg.norm(s[-1,:2]+s[0,:2]-201), 6)
+                    model = self.render(strokes, residual)
+                    self.assertFalse(np.any((ink>0) & ~model))
+
+    def test_padding_invariance(self):
+        for w in (3, 7, 9, 11, 13):
+            outputs = []
+            for n in (201, 1081):
+                ink = np.zeros((n,n), np.uint8)
+                k = n//2
+                ink[k-w//2:k+w//2+1,k-80:k+81] = 255
+                strokes, rest = split_ink(ink)
+                self.assertEqual(len(strokes), 1)
+                self.assertLess(np.count_nonzero(rest), .04*np.count_nonzero(ink))
+                outputs.append(strokes[0] - [k,k,0,0])
+            np.testing.assert_allclose(*outputs)
+
+    def test_closed_mouth_and_t_junction(self):
+        y, x = np.mgrid[-48:49, -48:49]
+        for r in (4,8,16):
+            ring = (abs(np.hypot(x,y)-r)<1.5).astype(np.uint8)*255
+            lines, rest = split_ink(ring)
+            self.assertEqual(len(lines),1)
+            self.assertFalse(self.render(lines,rest)[48,48])
+            np.testing.assert_allclose(lines[0][0,:2],lines[0][-1,:2])
+        ink = ((abs(y)<=1)|((abs(x)<=1)&(y<0))).astype(np.uint8)*255
+        lines, rest = split_ink(ink)
+        self.assertEqual(len(lines),2)
+        self.assertTrue(any(np.ptp(line[:,0])>85 for line in lines))
+        self.assertFalse(self.render(lines,rest)[60,48])
+
     def test_cross_retains_two_selectable_through_strokes(self):
         ink = np.zeros((72, 72), dtype=np.uint8)
         ink[34:39, 8:64] = 255

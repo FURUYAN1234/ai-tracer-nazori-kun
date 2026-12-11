@@ -1,9 +1,9 @@
 ---
 name: nazori-kun
-description: Use AI Tracer Nazori-kun (AIトレーサー なぞり君) to trace an illustration, recover flat colors, preview replay, export PNG, PSD, SVG or JSON, save editable CLIP on Windows, or process a local PNG through MCP.
+description: Use AI Tracer Nazori-kun (AIトレーサー なぞり君) to trace an illustration, recover flat colors, separate line, tone and shadow layers, preview replay, export PNG, PSD, SVG or JSON, save editable CLIP on Windows, or process a local PNG through MCP.
 ---
 
-# AI Tracer Nazori-kun
+# AI Tracer Nazori-kun v1.0.0
 
 Use the [web app](https://furuyan1234.github.io/ai-tracer-nazori-kun/) for interactive tracing, palettes, and replay. Use the [official source and manual](https://github.com/FURUYAN1234/ai-tracer-nazori-kun) for local installation and MCP setup. Choose Japanese or English from the header. The tracing engine processes supplied pixels locally and needs no inference API or API key.
 
@@ -18,6 +18,14 @@ Use the [web app](https://furuyan1234.github.io/ai-tracer-nazori-kun/) for inter
 - The browser preview has a maximum 1,600 px long edge. For larger artwork, select **Original size / 元寸** when offered. If the original exceeds the 16 million pixel limit or the contour or color complexity limit, use **Preview size / プレビュー寸法** and state the dimensions delivered.
 
 Choose PNG for final pixels, **SVG (outlines)** to edit the silhouette, and **SVG (variable width)** to move, bend or change the local width of a fitted stroke in Inkscape. All three are local exports. Color and line layers in the variable-width file can be edited separately.
+
+## Separate source layers in v1.0.0 and later
+
+1. Open the original in **Image library / 画像一覧** and enable **Separate source layers / 元絵をレイヤー分解**. This works before tracing. It uses the source and reading threshold. Turn it off for custom pens and edited palettes.
+2. Use **Preview layer / 表示する層** to inspect the estimated ink, solid black, dots, hatching, grayscale washes and uncertain details. For color art, check base colors, first and second shadows, highlights, colored lines and the blue shadow guide. Only detected groups appear. Shading and textures are estimates.
+3. Check the composite against the original. The count over eight levels measures white-backed preview pixels that differ by more than eight in any RGB channel after raster recomposition. Zero does not establish correct classification, stroke continuity or an exact match after reopening a vector file. Original size recalculates at the source resolution.
+4. Saving while viewing one layer still exports **all separated layers**. The source and shadow guide start hidden. SVG preserves editable outlines or supported width paths and embeds textured planes as PNG. PSD offers raster ink or a vector mask. Local Windows CLIP keeps editable pen strokes and residual raster ink. Reopen in the target editor, verify layer visibility and edit a copy.
+5. This is a browser export option. The PNG MCP tool does not have a separation switch. Never report a normal palette export as a separated source.
 
 ## Save an editable CLIP document on Windows
 

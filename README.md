@@ -1,4 +1,4 @@
-# AI Tracer Nazori-kun / AIトレーサー なぞり君
+# AI Tracer Nazori-kun / AIトレーサー なぞり君 v1.0.0
 
 [![Open the web app / Webアプリを開く](docs/assets/button-open.png)](https://furuyan1234.github.io/ai-tracer-nazori-kun/)
 <a href="https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/heads/main.zip"><img src="docs/assets/button-download-zip.png" alt="Download the Windows source ZIP / Windows向けソースZIPをダウンロード" width="232" height="53"></a>
@@ -63,6 +63,17 @@ The replay monitor follows the pen or brush tip in a magnified view. During trac
 
 For a color result, select a palette swatch, choose a replacement color, and click **適用**. Regions sharing that color layer change together. **配色 AとBを比べる** previews two alternatives. **元に戻す** and **やり直す** can restore changes. / カラー結果の色チップを開き、色を選んで **適用** を押すと、その色レイヤーに入っている箇所が変わります。**配色 AとBを比べる** で二つの配色を見比べることができます。色の変更は **元に戻す**・**やり直す** に対応します。
 
+## v1.0.0 · Separate source layers / 元絵をレイヤー分解
+
+Open the original in **Image library**, then enable **Separate source layers**. You can start before tracing. This mode uses the source and reading threshold. Turn it off to export your pen and palette edits. / 「画像一覧」で原稿の元絵を開き、「元絵をレイヤー分解」にチェックを入れます。トレス前の画像からも使えます。選択中のペンタッチや配色 A・B は使いません。通常のトレス結果や着色を保存するときはチェックを外します。線の読み取りのしきい値は分解にも反映します。
+
+1. Inspect **Preview layer**. Ink, solid black, repeated dots, hatching, grayscale washes and uncertain details appear when detected. The process keeps small isolated marks. / 「表示する層」で主線、黒ベタ、網点トーン、ハッチング、濃淡トーン、保留・細部を単独で確認します。検出した層だけが候補に出ます。孤立した点を一律に消さず、保留・細部などに残します。
+2. For color art, inspect base colors, two shadow levels, highlights and colored lines. Nearby hues, area and luminance supply estimates. Backlighting, gradients and dark materials can confuse the grouping. Blue shadow guides and the original start hidden. / カラーでは基本色、1影、2影、ハイライト、色トレス線を確認します。近所の同系色の広さと明るさから推定するため、逆光、厚塗り、暗い服では分類が入れ替わることがあります。影の境界線は青い補助線で、元絵とともに非表示で保存します。
+3. Check the composite. The reported difference counts white-backed pixels with an absolute error over eight levels in any RGB channel after raster recomposition. It measures neither semantic accuracy nor the final rendering in another editor. / 合成結果に戻し、推定線幅と補正画素数を確認します。再合成後の差は白地の原稿と分解レイヤーの合成を比べ、RGBのいずれかが8階調を超えて異なる画素数です。層の意味の正しさや編集ソフトでの描画誤差は測りません。
+4. Save all layers, even when previewing one. SVG offers outlines or variable-width paths with embedded PNGs for multicolor and textured planes. PSD offers raster ink or a vector mask. Windows CLIP offers editable strokes and residual raster ink. Original size recalculates the masks at source resolution. / 保存形式を選びます。単独表示中でも全層を保存します。SVGは主線が輪郭または可変幅パス、PSDはラスターまたはベクターマスク、Windows版のCLIPは編集できるペン線と残りのラスターです。SVGの複数色やテクスチャは層別の埋め込みPNGです。元寸保存は元画像から再計算するので、表示中の解析値と異なる場合があります。
+
+All processing runs locally without a trained model, inference service or external API. / 端末内の画像処理だけで動きます。AIモデルの学習・推論や外部APIは使いません。
+
 ## Pick an image, then a format / 画像を選び、保存形式を指定する
 
 Open a thumbnail from **画像一覧**, or use **保存…** above an image in the workspace. Confirm the selected image in **画像プレビュー**, choose **保存形式**, and press **保存**. To export only the line art of a color original, open **元絵と線画** and select the line art. To open a PSD with the colors already visible, select the color result or the desired palette. / **画像一覧** のサムネイルか、作業画面で絵の上にある **保存…** を押します。**画像プレビュー** で対象を確かめ、**保存形式** を選んで **保存**。カラー原稿の線画だけを保存するなら **元絵と線画** から線画を、色を表示した状態でPSDを開くには、色付きのトレス結果や配色を選びます。
@@ -104,9 +115,9 @@ Open **User manual PDF / 操作マニュアル PDF** in the header. One file inc
 
 In the image preview, choose **SVG (outlines)** for the existing paths or **SVG (variable width)** to keep vector lines, vector fills (palette A or B), and the original raster in one file. The save panel lists the layers from top to bottom. Toggle the vector layers to work on an individual part. Hide them and show the raster to inspect the input pixels. The embedded original increases file size.
 
-Inkscapeでは、細長く枝分かれのない線はパスエフェクトの幅ハンドルで途中の太さを変えられます。交差線やベタ面は輪郭のノードを編集します。線幅は画像からの推定値です。フキダシ、文字、看板も元絵の一部として残ります。変換は端末内で完結します。
+Inkscapeでは、細長く枝分かれのない線はパスエフェクトの幅ハンドルで途中の太さを変えられます。2本に分けられなかった交差線やベタ面は輪郭のノードを編集します。線幅は画像からの推定値です。フキダシ、文字、看板も元絵の一部として残ります。変換は端末内で完結します。
 
-Inkscape can change the local width of fitted strokes using its PowerStroke handles. Intersections and filled shapes retain editable outlines. The width estimate comes from the image. Balloons, text and signs remain part of the drawing. For local MCP, set `includeLayeredSvg: true` to receive `trace-layers.svg` alongside the standard exports.
+Inkscape can change the local width of fitted strokes using its PowerStroke handles. Unresolved intersections and filled shapes retain editable outlines. The width estimate comes from the image. Balloons, text and signs remain part of the drawing. For local MCP, set `includeLayeredSvg: true` to receive `trace-layers.svg` alongside the standard exports.
 
 ローカルMCPでも `includeLayeredSvg: true` を指定すると、従来の出力と合わせて `trace-layers.svg` を受け取れます。
 
@@ -248,7 +259,7 @@ The contour and color schedules reconstruct a plausible drawing process from a s
 
 ### 6. Editable strokes in CLIP export / CLIP保存で編集できる線を作る
 
-The Windows exporter starts with the traced ink's alpha channel $A(p)$ (0–255). Let $M=\{p:A(p)\ge64\}$ and let $D(p)=\min_{q\notin M}\lVert p-q\rVert_2$ on the pixel grid. With $W$ and $H$ as the canvas dimensions, the radius scale is $L=\operatorname{clip}_{[4,12]}(\operatorname{round}(\min(W,H)/180))$. The exporter uses the core $D>L+1$ and a distance-based expansion to identify wide ink. It checks small enclosed gaps while estimating the solid silhouette, then intersects that silhouette with the original ink. / Windows版のCLIP保存では、現在のペンタッチでトレスした不透明度 $A(p)$（0〜255）から始めます。$A(p)\ge64$ の画素をインク候補 $M$ とし、白側の最も近い画素までの距離を $D(p)$ とします。画像寸法から求めた半径の目安 $L$ を使い、$D>L+1$ の太い芯を周囲に広げてベタ面を推定します。小さな穴を考慮し、最後に元のインクと重なる部分だけを採用するため、元の白抜きが残ります。
+The Windows exporter starts with the traced or separated ink’s alpha channel $A(p)$ (0–255). Let $M=\{p:A(p)\ge64\}$ and let $D(p)=\min_{q\notin M}\lVert p-q\rVert_2$ on the pixel grid. Let $P$ contain positive 3 × 3 local maxima of $D$. The initial radius limit is $L=\operatorname{clip}_{[4,18]}(\operatorname{round}(1.25\,\operatorname{median}(P)))$, taking the median as 1 for an empty set. With enclosed holes and median at least 3, cap it at $\max(4,1+\lfloor Q_{0.15}(P)\rfloor)$. The exporter uses the core $D>L+1$ and a distance-based expansion to identify wide ink. It checks small enclosed gaps while estimating the solid silhouette, then intersects that silhouette with the original ink. / Windows版のCLIP保存では、トレス結果または分解した主線の不透明度 $A(p)$（0〜255）から始めます。$A(p)\ge64$ の画素をインク候補 $M$ とし、白側の最も近い画素までの距離を $D(p)$ とします。距離が正で周囲3×3の最大値となる画素を集め、距離の中央値（空なら1）を1.25倍し、丸めて4〜18に収めた値を半径の目安 $L$ とします。穴があり中央値が3以上なら、15パーセンタイルを切り捨てて1を加えた値で上限を絞ります（最低4）。このため白い余白を増やしても基準が変わりません。$D>L+1$ の太い芯を周囲に広げてベタ面を推定します。小さな穴を考慮し、最後に元のインクと重なる部分だけを採用するため、元の白抜きが残ります。
 
 The rest of the ink is thinned to a one-pixel graph. At a junction, $\mathbf t_i,\mathbf t_j$ are unit vectors pointing out along two branches, measured a few pixels from the junction. Their local radius estimates are $r_i,r_j$. / 残ったインクを細線化し、隣接画素をつないだグラフを作ります。交差点から数画素進んだ位置で、二つの枝の外向き単位ベクトル $\mathbf t_i,\mathbf t_j$ と、線の半径の推定値 $r_i,r_j$ を測ります。
 
@@ -257,12 +268,60 @@ The rest of the ink is thinned to a one-pixel graph. At a junction, $\mathbf t_i
 S_{ij}=\mathbf t_i\cdot\mathbf t_j+0.2\Delta_{ij}.
 ~~~
 
-Candidates must have $\mathbf t_i\cdot\mathbf t_j<-0.45$ and $\Delta_{ij}<0.55$. Smaller $S_{ij}$ favors opposite directions and similar widths. If another candidate shares a branch and its score is within $0.10$, the pair stays separate. / 内積が $-0.45$ 未満で、半径の相対差が $0.55$ 未満の組を候補にします。$S_{ij}$ が小さいほど、左右の向きがなめらかにつながり、太さも近い組です。同じ枝を使う別の候補との点差が $0.10$ 未満なら、その組はつなぎません。
+For the general junction rule (after the four-way test in §9), candidates must have $\mathbf t_i\cdot\mathbf t_j<-0.45$ and $\Delta_{ij}<0.55$. Smaller $S_{ij}$ favors opposite directions and similar widths. If another candidate shares a branch and its score is within $0.10$, the pair stays separate. / 第9節の4分岐判定で決まらなかった場合などに使う一般判定では、内積が $-0.45$ 未満で、半径の相対差が $0.55$ 未満の組を候補にします。$S_{ij}$ が小さいほど、左右の向きがなめらかにつながり、太さも近い組です。同じ枝を使う別の候補との点差が $0.10$ 未満なら、その組はつなぎません。
 
-The exporter simplifies the $(x,y,r)$ samples together, tracking position and radius errors on scales of 0.55 and 0.45 pixels. It previews the resulting spline, interpolates its width, and checks the area $P$ it would paint. The fit may paint at most $\max(3,0.18|P|)$ pixels where the original alpha is under 32. A candidate must also own at least half of its proposed area in the remaining ink. / 位置と半径を一緒に整理し、位置0.55pxと半径0.45pxを誤差の目安に制御点を残します。その点から曲線と線幅を再構成し、描き戻す領域 $P$ を調べます。元の不透明度が32未満の場所に重なる画素が $\max(3,0.18|P|)$ を超えたり、候補領域の半分を残りのインクから割り当てられなかったりする線は、ラスターに残します。
+The exporter simplifies the $(x,y,r)$ samples together, tracking position and radius errors on scales of 0.55 and 0.45 pixels. It previews the resulting spline, interpolates its width, and checks the area $P$ it would paint. After one local radius adjustment for excessive spill, the fit may paint at most $\max(3,0.18|P|)$ pixels where the original alpha is under 32. A candidate must also own at least half of its proposed area in the remaining ink. / 位置と半径を一緒に整理し、位置0.55pxと半径0.45pxを誤差の目安に制御点を残します。その点から曲線と線幅を再構成し、描き戻す領域 $P$ を調べます。はみ出しが多ければ局所的に半径を縮めて一度再検査します。元の不透明度が32未満の場所に重なる画素が $\max(3,0.18|P|)$ を超えたり、候補領域の半分を残りのインクから割り当てられなかったりする線は、ラスターに残します。
 
 The .clip records the accepted strokes with their widths and per-point opacity. Other ink stays on a separate raster layer, with palette colors, the hidden original and the paper on their own layers. The client sends the export data to the loopback server on the same computer. / 採用した線は中心線・太さ・制御点ごとの濃さをクリスタのベクター線にします。残りの線とベタ、色別の塗り、非表示の元絵、用紙は別レイヤーに入れます。書き出しデータは同じPC内のローカルサーバーに渡します。 [Stroke analysis / 線の解析](scripts/clip_strokes.py) · [CLIP writer / CLIP書き出し](scripts/clip_export.py)
 
+
+### 7. Which pixels look like strokes? / 黒ベタの隣で、線の太さをどう測るか
+
+At each ink pixel, count the run through it horizontally, vertically and along both diagonals, up to 32 neighbors per side. Convert diagonal runs to pixel distances by multiplying by √2 and rounding. Write s and l for the shortest and longest lengths. Long, thin runs vote for the typical width w. / インクの各画素を通る横・縦・斜め2方向で、両側に最大32画素ずつ、中心を含めて連続長を数えます。斜めは√2倍して丸めます。最短を s、最長を l として、細長い部分から代表線幅 w を推定します。
+
+~~~math
+H(k)=\#\{p:s_p=k,\ l_p\geq\max(7,3k)\},\quad w=\underset{1\leq k\leq64}{\arg\max}\ \frac{H(k)}{\sqrt{k}}
+~~~
+
+For example, if the only votes are 90 at 2 px and 120 at 4 px, their scores are 63.6 and 60. The 2 px width wins. This reduces the advantage of thick strokes covering more pixels. Ties favor the smaller width. No votes gives 2 px. A broad fill candidate needs s ≥ max(6, ⌈2.3w⌉) and l < 3s. Repetition and color supply additional clues for dots, hatching and colored ink. / 例えば2 pxに90票、4 pxに120票だけが集まったとします。太い線ほど面積が広く、票を集めやすいので、幅の平方根で割ります。得点は63.6対60で、代表線幅は2 px。同点なら細い方、票がなければ2 pxです。面の候補は s ≥ max(6, ⌈2.3w⌉) かつ l < 3s。さらに繰り返し間隔や色の差も使い、網点やハッチング、色トレス線を分けます。
+
+### 8. Is the dark patch a second shadow? / 同じ暗い色でも、なぜ1影と2影に分かれるか
+
+Count related palette colors in a 3 × 3 neighborhood of 48 px tiles. The central tile votes three times. Among eligible colors, the winner b defines a local reference. Use RGB values on a 0–255 scale. / 一つの色が、服では影、髪では基本色になることがあります。そこで48 px四方の区画を縦横3個ずつ見ます。同系色などの条件を満たす代表色の画素数 n を集計し、中央だけ3倍にします。最多得票の色 b が局所的な基準です。RGBは各0〜255で計算します。
+
+~~~math
+V(c)=3n_0(c)+\sum_{i=1}^{8}n_i(c),\quad Y(c)=\frac{54R+183G+19B}{256},\quad \Delta=Y(c)-Y(b)
+~~~
+
+Above +22 is a highlight, −15 through +22 is base color, and below −15 is shadow. To assign the darker shadow, require an intermediate candidate d satisfying both inequalities. / Δ が22を超えればハイライト、−15以上22以下なら基本色、−15未満なら影です。影のうち、次の両方を満たす中間色 d があるときに2影と推定します。
+
+~~~math
+Y(c)+13<Y(d)<Y(b)-13,\qquad V(d)>0.08\,V(b)
+~~~
+
+For example, let Y(b) = 180, Y(c) = 110 and V(b) = 1,000. An eligible tone at 145 with 90 votes supports a second shadow. With only 80 votes it fails the strict test. Connected areas of the same palette color then vote on a shared label. Inspect dark designs and gradients in isolation. / 例えば基準の明るさが180、調べる色が110、基準が1,000票なら、明るさ145の中間色が90票あれば2影と判定できます。80票ちょうどでは条件を満たしません。続いて同じ代表色が上下左右につながる範囲で分類をそろえます。暗い模様やグラデーションでは単独表示で確かめてください。
+
+### 9. Which two strokes cross? / 交差点の4本の枝を、どの2本につなぐか
+
+For a four-way CLIP junction, use outward unit tangents t and local radii r. Score the three pairings (12,34), (13,24) and (14,23) by the sum of their two costs. / CLIPでは、細線化した交差点から外へ向かう単位接線を t、局所半径を r とします。4本の枝を2組に分ける方法は (12,34)、(13,24)、(14,23) の3通り。それぞれ2組のコストの和を比べます。
+
+~~~math
+c_{ij}=1+\mathbf t_i\cdot\mathbf t_j+0.15\,\frac{|r_i-r_j|}{\max(r_i,r_j)}
+~~~
+
+With opposite directions and radii 3 and 4, the cost is 0.0375. A right angle with equal radii costs 1. Use the lowest sum only if both costs are below 0.18. Otherwise use the general junction rules in §6. SVG separately tests four endpoints against the actual ink. It rejects a crossing fit if missing and excess coverage together exceed 23% of the ink area. The fallback is an outline. / 真逆を向き、半径が3と4ならコストは0.0375。太さが同じでも直角なら1です。合計が最小の組み合わせで両方が0.18未満のときに採用し、それ以外は第6節の一般判定に進みます。SVGは別の判定で、4端点から引いた線と実際のインクを重ねます。塗り残しとはみ出しの合計がインク面積の23％を超える候補を退け、適合しなければ輪郭を残します。
+
+Synthetic crossings at 10°, 15°, 20°, 25°, 30°, 45°, 60° and 90° each yielded two editable strokes in CLIP and two variable-width paths in SVG. These eight cases test continuity. They do not establish the pen order in a drawing. / 10、15、20、25、30、45、60、90度の人工交差パターンで検証し、8例ともCLIPはペン線2本、可変幅SVGはパス2本に分かれました。ここで確かめたのは線のつながりです。作者の筆順までは分かりません。
+
+### 10. What does a zero difference mean? / 再合成後の差が0でも、影の確認が必要な理由
+
+Back the original I and the corrected raster composite J with white. Count pixels whose worst RGB channel differs by more than eight levels. / 白地で見た元絵を I、補正後に各ラスター層を重ねた画像を J とします。RGBの3成分のうち、最もずれた成分で判定します。
+
+~~~math
+N_8=\sum_p \mathbf{1}\!\left[\max_{k\in\{R,G,B\}}|I_k(p)-J_k(p)|>8\right]
+~~~
+
+A difference of (8,0,0) contributes zero. (9,9,0) contributes one pixel. The four built-in preview examples returned zero. Moving an opaque patch between two otherwise empty layers can leave the composite unchanged. Inspect the isolated shadows before editing. Repeat at export resolution if the source is larger. / 差が (8,0,0) なら0画素、(9,9,0) なら1画素と数えます。付属作例4点のプレビューではいずれも0画素でした。例えば、下が空の場所で不透明な色を1影から2影へ移しても、重ねた色は変わりません。編集前には各層を単独表示してください。元寸保存では元の画素から再計算するため、結果が変わり得ます。
 
 ## MCP
 
@@ -328,6 +387,10 @@ Set `includeVectorPsd: true` on `nazori_trace_png` to also save `trace-vector-pe
 - [GitHub](https://github.com/FURUYAN1234/clip-drop) · [note](https://note.com/happy_duck780/n/n8a38199a75db)
 
 ## ChangeLog / 更新履歴
+
+### v1.0.0
+
+- Source separation, local composite checks and editable layer export. Improved through-strokes at crossings and adaptive CLIP widths. / 原稿のレイヤー分解、再合成の検査、層別保存を追加。交差線の接続とクリスタ用の線幅判定を改良。
 
 ### v0.4.2
 

@@ -1,6 +1,73 @@
-# AI Tracer Nazori-kun v0.4.2 Technical Report
+# AI Tracer Nazori-kun v1.0.0 Technical Report
 
-December 6, 2026 · FURU
+December 11, 2026 · FURU
+
+## v1.0.0 · Separate source layers
+
+Open the original in **Image library**, then enable **Separate source layers**. You can start before tracing. This mode uses the source and reading threshold. Turn it off to export your pen and palette edits.
+
+1. Inspect **Preview layer**. Ink, solid black, repeated dots, hatching, grayscale washes and uncertain details appear when detected. The process keeps small isolated marks.
+2. For color art, inspect base colors, two shadow levels, highlights and colored lines. Nearby hues, area and luminance supply estimates. Backlighting, gradients and dark materials can confuse the grouping. Blue shadow guides and the original start hidden.
+3. Check the composite. The reported difference counts white-backed pixels with an absolute error over eight levels in any RGB channel after raster recomposition. It measures neither semantic accuracy nor the final rendering in another editor.
+4. Save all layers, even when previewing one. SVG offers outlines or variable-width paths with embedded PNGs for multicolor and textured planes. PSD offers raster ink or a vector mask. Windows CLIP offers editable strokes and residual raster ink. Original size recalculates the masks at source resolution.
+
+All processing runs locally without a trained model, inference service or external API.
+
+Directional run lengths and repetition separate wide areas from fine ink. Neighborhood hue, saturation, area and brightness votes are consolidated across connected swatches. A local color pass returns discolored samples to an independent layer.
+
+CLIP estimates widths from ink ridges and tests paired junctions against the ink between four branches. A rejected fit can be retried once with locally reduced radii. SVG tests four-tip pairings against the component silhouette and retains outlines for ambiguous crossings.
+
+Four bundled illustrations were saved in three formats each. After a one-pixel move of the kite maker ink in CLIP STUDIO PAINT and Photoshop, the copies retained 1,089 strokes and 11,331 mask paths respectively. Inkscape 1.2.2 moved one path from x=1074 to 1077. This checks editability. There was no comparative AI benchmark.
+
+## Implementation and worked examples
+
+### Which pixels look like strokes?
+
+At each ink pixel, count the run through it horizontally, vertically and along both diagonals, up to 32 neighbors per side. Convert diagonal runs to pixel distances by multiplying by √2 and rounding. Write s and l for the shortest and longest lengths. Long, thin runs vote for the typical width w.
+
+~~~math
+H(k)=\#\{p:s_p=k,\ l_p\geq\max(7,3k)\},\quad w=\underset{1\leq k\leq64}{\arg\max}\ \frac{H(k)}{\sqrt{k}}
+~~~
+
+For example, if the only votes are 90 at 2 px and 120 at 4 px, their scores are 63.6 and 60. The 2 px width wins. This reduces the advantage of thick strokes covering more pixels. Ties favor the smaller width. No votes gives 2 px. A broad fill candidate needs s ≥ max(6, ⌈2.3w⌉) and l < 3s. Repetition and color supply additional clues for dots, hatching and colored ink.
+
+### Is the dark patch a second shadow?
+
+Count related palette colors in a 3 × 3 neighborhood of 48 px tiles. The central tile votes three times. Among eligible colors, the winner b defines a local reference. Use RGB values on a 0–255 scale.
+
+~~~math
+V(c)=3n_0(c)+\sum_{i=1}^{8}n_i(c),\quad Y(c)=\frac{54R+183G+19B}{256},\quad \Delta=Y(c)-Y(b)
+~~~
+
+Above +22 is a highlight, −15 through +22 is base color, and below −15 is shadow. To assign the darker shadow, require an intermediate candidate d satisfying both inequalities.
+
+~~~math
+Y(c)+13<Y(d)<Y(b)-13,\qquad V(d)>0.08\,V(b)
+~~~
+
+For example, let Y(b) = 180, Y(c) = 110 and V(b) = 1,000. An eligible tone at 145 with 90 votes supports a second shadow. With only 80 votes it fails the strict test. Connected areas of the same palette color then vote on a shared label. Inspect dark designs and gradients in isolation.
+
+### Which two strokes cross?
+
+For a four-way CLIP junction, use outward unit tangents t and local radii r. Score the three pairings (12,34), (13,24) and (14,23) by the sum of their two costs.
+
+~~~math
+c_{ij}=1+\mathbf t_i\cdot\mathbf t_j+0.15\,\frac{|r_i-r_j|}{\max(r_i,r_j)}
+~~~
+
+With opposite directions and radii 3 and 4, the cost is 0.0375. A right angle with equal radii costs 1. Use the lowest sum only if both costs are below 0.18. Otherwise use the general junction rules in README §6. SVG separately tests four endpoints against the actual ink. It rejects a crossing fit if missing and excess coverage together exceed 23% of the ink area. The fallback is an outline.
+
+Synthetic crossings at 10°, 15°, 20°, 25°, 30°, 45°, 60° and 90° each yielded two editable strokes in CLIP and two variable-width paths in SVG. These eight cases test continuity. They do not establish the pen order in a drawing.
+
+### What does a zero difference mean?
+
+Back the original I and the corrected raster composite J with white. Count pixels whose worst RGB channel differs by more than eight levels.
+
+~~~math
+N_8=\sum_p \mathbf{1}\!\left[\max_{k\in\{R,G,B\}}|I_k(p)-J_k(p)|>8\right]
+~~~
+
+A difference of (8,0,0) contributes zero. (9,9,0) contributes one pixel. The four built-in preview examples returned zero. Moving an opaque patch between two otherwise empty layers can leave the composite unchanged. Inspect the isolated shadows before editing. Repeat at export resolution if the source is larger.
 
 ## Windows runtime setup in v0.4.2
 

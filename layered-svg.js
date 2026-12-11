@@ -35,6 +35,69 @@
 
   const decimal = (n) => String(Math.round(n * 100) / 100);
 
+  // A connected component with four tips may contain two through strokes.
+  // Keep only a pairing whose swept bands reproduce the component. In
+  // particular, a T, a loop or disconnected ink cannot qualify by angle alone.
+  function crossing(mask,w,h,tips,stride,engine) {
+    if(tips.length!==4) return null;
+    const xy=tips.map(p=>[p%stride-.5,Math.floor(p/stride)-.5]);
+    const at=(x,y)=>x>=0&&y>=0&&x<w&&y<h&&mask[Math.floor(y)*w+Math.floor(x)];
+    const contours=typeof module!=='undefined'&&module.exports?require('./contour-fit.js'):root.NazoriContours;
+    function span(i,j) {
+      const [x,y]=xy[i],dx=xy[j][0]-x,dy=xy[j][1]-y,L=Math.hypot(dx,dy);
+      if(L<14) return null;
+      const nx=-dy/L,ny=dx/L;
+      const samples=[];
+      for(let k=0;k<=16;k++) {
+        const a=x+dx*k/16,b=y+dy*k/16;
+        if(!at(a,b)) return null;
+        let l=0,r=0;
+        while(l<24&&at(a+nx*l,b+ny*l)) l+=.25;
+        while(r<24&&at(a-nx*r,b-ny*r)) r+=.25;
+        samples.push({x:a,y:b,r:(l+r)/2});
+      }
+      const radius=samples.map(p=>p.r).sort((a,b)=>a-b)[6];
+      if(L<radius*8) return null;
+      const local=new Uint8Array(mask.length).fill(255);
+      let outside=0;
+      for(let p=0;p<mask.length;p++){
+        const a=p%w+.5-x,b=Math.floor(p/w)+.5-y;
+        const t=Math.min(1,Math.max(0,(a*dx+b*dy)/(L*L)));
+        if((a-t*dx)**2+(b-t*dy)**2<=radius**2) {
+          if(mask[p]) local[p]=0;
+          else outside++;
+        }
+      }
+      for(const sample of samples) sample.r=radius;
+      return {local,outside,samples};
+    }
+    let best=null,loss=Infinity;
+    const area=mask.reduce((a,b)=>a+b,0);
+    for(const [a,b,c] of [[1,2,3],[2,1,3],[3,1,2]]) {
+      const first=span(0,a),second=span(b,c);
+      if(!first||!second) continue;
+      let overlap=0,miss=0;
+      for(let p=0;p<mask.length;p++) {
+        if(!first.local[p]&&!second.local[p]) overlap++;
+        if(mask[p]&&first.local[p]&&second.local[p]) miss++;
+      }
+      const error=miss+first.outside+second.outside;
+      if(!overlap||error>area*.23||error>=loss) continue;
+      best=[first,second];loss=error;
+    }
+    if(!best) return null;
+    // Assign fringe pixels to the closer stroke to retain the exact silhouette.
+    for(let p=0;p<mask.length;p++) if(mask[p]&&best[0].local[p]&&best[1].local[p]) {
+      const d=best.map(({samples})=>{
+        const a=samples[0],b=samples.at(-1);
+        return Math.abs((p%w+.5-a.x)*(b.y-a.y)-(Math.floor(p/w)+.5-a.y)*(b.x-a.x))/Math.hypot(b.y-a.y,b.x-a.x);
+      });
+      best[Number(d[1]<d[0])].local[p]=0;
+    }
+    return best.map(({local,samples})=>({...contours.fitStroke(samples),
+      outline:engine.contourPathData(engine.traceInk({width:w,height:h,ink:local},128))}));
+  }
+
   function pressureStroke(mask, width, height, engine) {
     const area = mask.reduce((n,v)=>n+Number(!!v),0);
     if (area < 11 || area > 16000 || width*height > 180000) return null;
@@ -50,14 +113,16 @@
       return result;
     }
     const tips=[];
-    let count=0;
+    let count=0, branched=false;
     for (let p=0;p<skeleton.length;p++) {
       if (!skeleton[p]) continue;
       const degree=neighbors(p,-1).length;
-      if (!degree || degree>2) return null;
+      if (!degree) return null;
+      if (degree>2) branched=true;
       if (degree===1) tips.push(p);
       count++;
     }
+    if(branched) return crossing(mask,width,height,tips,stride,engine);
     if (tips.length!==2 || count<8) return null;
     const route=[];
     let p=tips[0],previous=-1,total=0;
@@ -131,18 +196,20 @@
       if (pixels.length < 11 || pixels.length > 16000 || box.w * box.h > 180000) return;
       const local = new Uint8Array(box.w * box.h);
       for (const p of pixels) local[(Math.floor(p / width) - box.y) * box.w + p % width - box.x] = 1;
-      const stroke = pressureStroke(local, box.w, box.h, engine);
-      if (!stroke) return;
-      const id = 'width-' + (definitions.length + 1);
-      const offsets = stroke.samples.map((point, index, samples) => {
-        const position = Math.max(.01, Math.min(index, samples.length - 1.01));
-        return decimal(position) + ',' + decimal(point.r);
-      }).join(' | ');
-      definitions.push('<inkscape:path-effect id="' + id + '" effect="powerstroke" is_visible="true" lpeversion="1" offset_points="'
-        + offsets + '" sort_points="true" interpolator_type="CentripetalCatmullRom" interpolator_beta="0.5"'
-        + ' start_linecap_type="round" end_linecap_type="round" linejoin_type="bevel" miter_limit="4"/>');
-      strokes.push('<path id="stroke-' + (definitions.length) + '" transform="translate(' + box.x + ' ' + box.y + ')" inkscape:original-d="' + stroke.center
-        + '" inkscape:path-effect="#' + id + '" d="' + stroke.outline + '"/>');
+      const fit = pressureStroke(local, box.w, box.h, engine);
+      if (!fit) return;
+      for (const stroke of Array.isArray(fit)?fit:[fit]) {
+        const id = 'width-' + (definitions.length + 1);
+        const offsets = stroke.samples.map((point, index, samples) => {
+          const position = Math.max(.01, Math.min(index, samples.length - 1.01));
+          return decimal(position) + ',' + decimal(point.r);
+        }).join(' | ');
+        definitions.push('<inkscape:path-effect id="' + id + '" effect="powerstroke" is_visible="true" lpeversion="1" offset_points="'
+          + offsets + '" sort_points="true" interpolator_type="CentripetalCatmullRom" interpolator_beta="0.5"'
+          + ' start_linecap_type="round" end_linecap_type="round" linejoin_type="bevel" miter_limit="4"/>');
+        strokes.push('<path id="stroke-' + (definitions.length) + '" transform="translate(' + box.x + ' ' + box.y + ')" inkscape:original-d="' + stroke.center
+          + '" inkscape:path-effect="#' + id + '" d="' + stroke.outline + '"/>');
+      }
       for (const p of pixels) {
         remaining[p] = 255;
         const x = p % width;
@@ -181,7 +248,7 @@
     return 'data:image/png;base64,' + btoa(chunks.join(''));
   }
 
-  const api = { makeLayeredSvg, pngBlobDataUrl };
+  const api = { makeLinePaths, makeLayeredSvg, pngBlobDataUrl };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.NazoriSvg = api;
 })(globalThis);
