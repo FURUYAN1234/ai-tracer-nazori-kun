@@ -227,3 +227,10 @@ footer { border-top: 1px solid var(--line); color: var(--muted); padding: 12px c
   *, *::before, *::after { scroll-behavior: auto !important; }
   #trace-monitor[data-live] #trace-monitor-state { animation: none; }
 }
+
+#separate-controls { margin: 12px 0 16px; padding: 12px; background: var(--sheet); border: 1px solid var(--line); border-radius: 9px; }
+.split-toggle { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.split-toggle input { width: 17px; height: 17px; margin: 0; }
+#split-plane { width: 100%; min-width: 0; margin: 6px 0; }
+#split-detail { margin-top: 10px; }
+#split-stats, #split-note { overflow-wrap: anywhere; margin-bottom: 0; }

@@ -671,12 +671,18 @@
   function openExport(panel, mode, opener) {
     const variant = !panelHasColor(panel) ? 'ink' : state.panels[selection.index] === panel ? selection.variant : 'a';
     exportSelection = { panel, mode, opener, variant };
+    $('separate').checked=false;
+    $('export').disabled=$('split-plane').disabled=false;
+    $('split-detail').hidden=true;
+    $('split-stats').textContent='';
+    $('split-plane').replaceChildren();
     const image = output(panel, mode);
     $('export-image').replaceChildren(image);
     const formats = mode === 'source' ? ['png']
       : mode === 'ink' && panelHasColor(panel) ? ['png', 'psd', 'svg', 'layered-svg', 'vector-psd']
         : ['png', 'psd', 'svg', 'layered-svg', 'vector-psd', 'json'];
     if (clipEnabled && mode !== 'source') formats.push('clip');
+    exportSelection.formats=formats;
     const field = $('export-type');
     for (const option of field.options) {
       option.hidden = option.disabled = !formats.includes(option.value);
@@ -714,6 +720,15 @@
         'The original exceeds the 16-million-pixel export limit. The output size is ' + size + '.')
         : t('保存寸法は ' + size + ' です。', 'The output size is ' + size + '.');
     const format = $('export-type').value;
+    $('split-title').textContent=t('元絵をレイヤー分解','Separate source layers');
+    $('split-label').textContent=t('表示する層','Preview layer');
+    $('split-note').textContent=t('元絵から線・ベタ・トーン・影を推定します。ペン変更や配色は使いません。','Estimates lines, fills, tones and shadows from the source. Pen and palette edits are ignored.');
+    if ($('separate').checked) {
+      $('export-heading').textContent=t('原稿の分解','Source layers');
+      $('export-help').textContent=t('表示中の層にかかわらず全層を保存します。影の境界線と元絵は非表示です。主線の編集方式は保存形式によって変わります。','Saves all layers, including hidden shadow guides and source. Ink editing varies by format.');
+      if(exportSelection.split) showSplit();
+      return;
+    }
     if (format === 'clip') {
       $('export-help').textContent = t('クリスタで修正できる線と色別の塗りを保存します。ベタや分けにくい線は画像レイヤーに残し、元絵は非表示で収めます。',
         'Saves editable strokes and separate color layers. Fills and ambiguous lines stay on a raster layer. The original is hidden.');
@@ -756,7 +771,62 @@
     return width + ' × ' + height + ' px';
   }
 
-  function originalExport(panel, mode, type, variant) {
+  function showSplit() {
+    const {panel,split}=exportSelection;
+    const {width,height}=panel;
+    const field=$('split-plane'), solo=Number(field.value||-1);
+    field.replaceChildren(new Option(t('合成結果','Composite'),'-1'));
+    for(const layer of split.layers) if(layer.id) {
+      field.add(new Option(t(layer.label,layer.name)+' · '+traceCount.format(split.stats.counts[layer.id])+' px',String(layer.id)));
+    }
+    field.value=String(solo);
+    const data=solo===-1?split.flat:window.NazoriSeparation.render(width,height,split.layers,solo);
+    const view=canvas(width,height);
+    pixels(view.getContext('2d'),view,data);
+    view.setAttribute('aria-label',field.selectedOptions[0].text);
+    $('export-image').replaceChildren(view);
+    const {width:penWidth,corrections,repaired,changed}=split.stats;
+    $('split-stats').textContent=t('プレビューの推定線幅 '+penWidth+' px。切れ目補正 '+corrections+' px、色の復元 '+repaired+' px、再合成後の差（8階調超） '+changed+' px。',
+      'Preview width '+penWidth+' px · gaps '+corrections+' px · color restored '+repaired+' px · composite difference over 8 levels '+changed+' px.');
+  }
+
+  $('split-plane').onchange=showSplit;
+  $('separate').onchange=async ()=>{
+    const target=exportSelection, {panel,mode,variant}=target;
+    const field=$('export-type'), active=$('separate').checked;
+    const formats=active?['svg','layered-svg','psd','vector-psd',...(clipEnabled?['clip']:[])]:target.formats;
+    const previous=field.value;
+    for(const option of field.options) option.hidden=option.disabled=!formats.includes(option.value);
+    field.value=formats.includes(previous)?previous:active?'layered-svg':'png';
+    $('split-detail').hidden=!active;
+    writeMessage('export-status','');
+    if(!active) {
+      $('export-image').replaceChildren(output(panel,mode));
+      renderExportLabels();
+      return;
+    }
+    renderExportLabels();
+    if(target.split) return;
+    $('split-stats').textContent=t('原稿を解析中…','Analyzing the source…');
+    $('export').disabled=$('split-plane').disabled=true;
+    try {
+      const split=await originalExport(panel,mode,'preview',variant,true,true);
+      if(exportSelection===target) {
+        target.split=split;
+        if($('separate').checked) showSplit();
+      }
+    } catch(error) {
+      if(exportSelection===target) {
+        $('separate').checked=false;
+        $('separate').onchange();
+        writeMessage('export-status',error.message);
+      }
+    } finally {
+      if(exportSelection===target) $('export').disabled=$('split-plane').disabled=false;
+    }
+  };
+
+  function originalExport(panel, mode, type, variant, separate=false, preview=false) {
     return new Promise((resolve, reject) => {
       const worker = new Worker(workerUrl);
       const finish = (callback, value) => {
@@ -765,7 +835,7 @@
         callback(value);
       };
       const timeout = setTimeout(() => finish(reject, new Error('元寸保存が時間内に終わりませんでした。プレビュー寸法で保存できます。')), 120000);
-      worker.onmessage = ({ data }) => data.blob
+      worker.onmessage = ({ data }) => data.result ? finish(resolve, data.result) : data.blob
         ? finish(resolve, data.blob)
         : finish(reject, new Error(data.error || '元寸で保存できませんでした。'));
       worker.onerror = () => finish(reject, new Error('元寸で保存できませんでした。プレビュー寸法で保存できます。'));
@@ -773,7 +843,8 @@
       try {
         const { width, height, markers, barriers, sourceRoles, palette: sourcePalette,
           originalFile, originalWidth, originalHeight } = panel;
-        worker.postMessage({ file: originalFile, originalWidth, originalHeight,
+        worker.postMessage({ separate, preview:preview?{width,height,rgba:panel.rgba,sourceRgba:panel.sourceRgba,sourcePng:panel.sourcePng}:null,
+          file: preview?null:originalFile, originalWidth:preview?width:originalWidth,originalHeight:preview?height:originalHeight,
           panel: { width, height, markers, barriers, sourceRoles, palette: sourcePalette },
           roles: panelRoles(panel), threshold: state.threshold, pen: state.pen, strength: state.strength,
           mode, type, variant });
@@ -1519,14 +1590,23 @@
     const type = $('export-type').value;
     if ($('export-type').selectedOptions[0]?.disabled) return;
     const original = panel.originalFile && $('export-size').value === 'original';
-    if (original || type === 'clip') {
+    const separate=$('separate').checked;
+    if (original || type === 'clip' || separate) {
       savingExport = true;
-      const locked = ['export', 'export-type', 'export-size', 'close-export', 'import', 'open-project', 'save-project',
+      const locked = ['export','separate','split-plane', 'export-type', 'export-size', 'close-export', 'import', 'open-project', 'save-project',
         'work-screen', 'image-screen'].map($);
       const previous = locked.map(input => input.disabled);
       locked.forEach(input => { input.disabled = true; });
-      writeMessage('export-status', type === 'clip' ? t('CLIPを書き出し中…', 'Writing CLIP…') : '元寸で処理中…');
+      writeMessage('export-status', type === 'clip' ? t('CLIPを書き出し中…', 'Writing CLIP…') : separate ? t('分解レイヤーを保存中…','Saving layers…') : '元寸で処理中…');
       try {
+        if(separate) {
+          const blob=await originalExport(panel,mode,type,variant,true,!original);
+          const extension=type==='layered-svg'?'svg':type==='vector-psd'?'psd':type;
+          const name=panel.name+'-layers-'+type+(original?'-original':'')+'.'+extension;
+          if(type==='clip') await saveClip(blob,name);
+          else downloadExport(blob,name);
+          return;
+        }
         if (type === 'clip') {
           const payload = original ? await originalExport(panel, mode, type, variant) : await clipPreviewPayload(target);
           await saveClip(payload, panel.name + rasterPsdSuffix(panel, mode) + (original ? '-original' : '') + '.clip');
