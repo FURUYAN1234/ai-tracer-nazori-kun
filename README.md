@@ -42,22 +42,37 @@ To try this with the development build on Windows, open the left image in **Imag
 
 Windows開発版で左の画像を「画像一覧」から開き、「元絵をレイヤー分解」をオンにします。「濃さのしきい値」を **180** にして、元寸（1,122 × 1,402 px）の **.clip** で保存します。クリスタのオブジェクトツールで、左上の雲の下を弧状に走る髪の線を選んでみてください。右はこの線を右に1px動かして保存したファイルの合成プレビューです。元絵は非表示で、黒ベタや細部のラスター層は表示しています。
 
-| Same input / 同じ原稿・設定で比較 | v1.0.0 | Earlier build / 前の開発版 | Adaptive fit / 自動調整版 |
-| --- | ---: | ---: | ---: |
-| Editable strokes / 編集できる線 | 3,485 | 5,997 | 5,991 |
-| Control points / 制御点 | 16,534 | 49,396 | 48,430 |
-| Pen-layer ink transferred to strokes / ペン層でベクターに移せた画素の割合 | 53.1% | 76.2% | 76.1% |
-| Vector mask IoU / ベクターだけの描き戻しとペン層の重なり率 | 52.36% | 75.43% | 75.19% |
+| Same input / 同じ原稿・設定で比較 | v1.0.0 | Earlier build / 前の開発版 | Adaptive fit / 自動調整版 | Recovered fragments / 線片回収版 |
+| --- | ---: | ---: | ---: | ---: |
+| Editable strokes / 編集できる線 | 3,485 | 5,997 | 5,991 | 5,496 |
+| Control points / 制御点 | 16,534 | 49,396 | 48,430 | 48,672 |
+| Pen-layer ink transferred to strokes / ペン層でベクターに移せた画素の割合 | 53.1% | 76.2% | 76.1% | 77.1% |
+| Vector mask IoU / ベクターだけの描き戻しとペン層の重なり率 | 52.36% | 75.43% | 75.19% | 73.65% |
 
-These figures describe this illustration only. Both percentages use pen-layer pixels with alpha ≥ 64 out of 255. IoU divides the overlap by the union of the pen mask and the exporter's predicted stroke mask before brush rendering. The earlier build retained all 5,997 strokes after saving. Only the selected stroke’s 81 points moved. With adaptive fitting, all 5,991 strokes survived the same edit. Only the 79 points on the selected strand moved. The right image shows the latter result.
+These figures describe this illustration only. Both percentages use pen-layer pixels with alpha ≥ 64 out of 255. IoU divides the overlap by the union of the pen mask and the exporter's predicted stroke mask before brush rendering. The earlier build retained all 5,997 strokes after saving. Only the selected stroke’s 81 points moved. With adaptive fitting, all 5,991 strokes survived the same edit. Only the 79 points on the selected strand moved. The right image shows the latest test with fragment recovery. All 5,496 strokes survived, and only the same 79 points moved.
 
-この原稿1枚の実測値です。分解したペン層で不透明度が64以上（0〜255）の画素を対象にしました。重なり率はクリスタのブラシ描画前に、ペン層とベクター線の予測範囲が重なる面積を両者の和集合の面積で割った値です。前の開発版では保存後も5,997本すべてが残り、選んだ1本の制御点81個だけが移動しました。自動調整版では5,991本が残り、同じ髪の線の79点だけが移動しました。右の画像は自動調整版の保存結果です。
+この原稿1枚の実測値です。分解したペン層で不透明度が64以上（0〜255）の画素を対象にしました。重なり率はクリスタのブラシ描画前に、ペン層とベクター線の予測範囲が重なる面積を両者の和集合の面積で割った値です。前の開発版では保存後も5,997本すべてが残り、選んだ1本の制御点81個だけが移動しました。自動調整版では5,991本が残り、同じ髪の線の79点だけが移動しました。右は今回の線片回収版で保存した結果です。5,496本すべてが残り、同じ79点だけが動きました。
 
 #### Hairlines and crossings / 細い線と交差の扱い
 
 The Windows development build adjusts stroke width and opacity together. With **Separate source layers** on, it also checks for continuous gray lines split between layers on white paper. A faint line needs contrast on both sides and support along its length. Color, shading and marks that cannot be fitted reliably stay in the raster layers. At a crossing the exporter compares the directions and widths of the four arms and checks the ink between them. It keeps more control points on fine curves and changes of tone, and fewer on straight runs. No extra setting is needed.
 
 Windows開発版では、細線が太く見えすぎないように線幅と不透明度を一緒に調整します。「元絵をレイヤー分解」をオンにすると、白地の薄い線が複数の層に分かれていても、両側との濃淡差と線の続き方から拾い直します。色の付いた部分や広い影、線と判断できない部分はラスターに残ります。交差では4方向の線の向きや太さと、交点を通る線上にインクがあるかを確かめます。制御点は原稿全体の濃淡に応じて、細かく曲がる部分や濃さの変わり目に多く、直線には少なく配置します。追加の設定は不要です。
+
+When layer separation puts a few pixels of a line in Hatching or Detail, the exporter now tries to fit them with the pen line. It treats nearly gray marks (RGB channel range up to 4) as black ink with variable opacity. A slight tint may be lost. Overlaps and the pointed ends of broad, solid shadows stay on their original layers.
+
+レイヤー分解で線の一部が「ハッチング」や「保留・細部」に分かれたときは、短い線片もペン線と合わせて判定します。RGBの最大値と最小値の差が4以内なら、わずかな色味があっても黒の濃淡で表すことがあります。層が重なる部分や、広い塗りから続く影の先端は元の層に残します。
+
+| CLIP STUDIO PAINT EX 4.1.4 · Full-size IoU / 原寸で元絵と重なる割合 | Adaptive fit / 自動調整版 | Recovered fragments / 線片回収版 |
+| --- | ---: | ---: |
+| Monochrome, vectors only / 白黒線画・ベクターのみ | 93.47% | 95.25% |
+| Detailed monochrome, vectors only / 細密原稿・ベクターのみ | 70.22% | 81.99% |
+| Pilot, vectors only / 飛行士・ベクターのみ | 44.02% | 46.24% |
+| Pilot after edit, composite / 飛行士・編集後の合成 | 95.74% | 95.46% |
+
+This comparison uses the entire source and the saved preview on white, counting pixels at luminance 180 or below. The pen-only metric above counts recovered marks outside the pen layer as excess. All three vector previews matched more of the source, while the edited pilot composite lost 0.28 percentage points.
+
+この表では元絵全体とクリスタの保存プレビューを白地で比較し、明度180以下を数えます。上のペン層基準の表では、別の層から拾った線もペン層の範囲外ならはみ出しに数えます。ベクター単独では3例とも元絵との重なりが増え、飛行士の編集後の合成では0.28ポイント下がりました。
 
 ### macOS or Linux / macOS・Linuxの手動起動
 

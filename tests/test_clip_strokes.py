@@ -1,4 +1,8 @@
+import gzip
+import json
+import struct
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -6,7 +10,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from clip_strokes import paint_path, split_ink
-from clip_export import brush_opacity, brush_radii, detail_ink
+from clip_export import brush_opacity, brush_radii, detail_ink, write_clip
+from clipvec.document import ClipDocument
+from clipvec.raster import layer_render
 from skimage.draw import line
 
 
@@ -36,13 +42,17 @@ class ClipStrokesTests(unittest.TestCase):
         pixels = np.zeros((40, 60, 4), np.uint8)
         pixels[5, 4:54] = [209, 209, 209, 255]
         pixels[10, 4:54] = [175, 175, 171, 255]
+        pixels[15, 4:54] = [175, 175, 170, 255]
         pixels[20:36, 8:40] = [199, 199, 199, 255]
         layer = dict(separation='Detail', left=9, top=6, width=60, height=40, hidden=False)
         records = [({'separation': 'Ink'}, pen), (layer, pixels), ({}, pen), ({}, np.full_like(pen, 255))]
         alpha, details = detail_ink(records)
         self.assertEqual(len(details), 1)
-        self.assertEqual(np.count_nonzero(alpha), 50)
+        np.testing.assert_array_equal(details[0][2], alpha[6:46, 9:69] > 0)
+        self.assertEqual(np.count_nonzero(alpha), 100)
         self.assertTrue(np.all(alpha[11, 13:63] == 46))
+        self.assertTrue(np.all(alpha[16, 13:63] == 80))
+        self.assertFalse(alpha[21].any())
         for role in ('Dots', 'Shadow 1'):
             records[1] = (dict(layer, separation=role), pixels)
             self.assertFalse(detail_ink(records)[0].any())
@@ -55,6 +65,83 @@ class ClipStrokesTests(unittest.TestCase):
         layer['hidden'] = True
         self.assertFalse(detail_ink(records)[0].any())
         self.assertFalse(pen.any())
+
+    def test_neutral_fragments_bridge_ink_but_respect_luminance_and_layer(self):
+        pen = np.zeros((64, 100, 4), np.uint8)
+        pen[9, 8:92, 3] = 75
+        pen[9, 48:51, 3] = 0
+        marks = np.zeros_like(pen)
+        marks[9, 48:51] = [178, 181, 182, 255]  # luminance 180
+        marks[18, 10:90] = [179, 182, 183, 255]  # luminance 181
+        marks[24, 10:90] = [150, 154, 152, 254]
+        marks[30, 10:90] = [110, 115, 112, 255]
+        marks[38:56, 15:85] = [96, 97, 100, 255]
+        layer = dict(left=0, top=0, width=100, height=64, hidden=False)
+        for role in ('Detail', 'Hatching', 'Wash', 'Dots', 'Color line'):
+            with self.subTest(role=role):
+                records = [({'separation': 'Ink'}, pen), (dict(layer, separation=role), marks),
+                           ({}, pen), ({}, np.full_like(pen, 255))]
+                alpha, _ = detail_ink(records)
+                if role in ('Detail', 'Hatching'):
+                    np.testing.assert_array_equal(alpha[9, 8:92], 75)
+                    strokes, _ = split_ink(alpha, pen=pen[:, :, 3])
+                    self.assertEqual(len(strokes), 1)
+                    self.assertGreater(np.ptp(strokes[0][:, 0]), 80)
+                else:
+                    np.testing.assert_array_equal(alpha, pen[:, :, 3])
+                self.assertFalse(alpha[10:].any())
+
+    def test_shadow_tip_is_not_detached_from_its_fill(self):
+        pen = np.zeros((48, 128, 4), np.uint8)
+        y, x = np.mgrid[:48, :128]
+        wedge = (x >= 10) & (x < 110) & (abs(y-26) <= (x-10)//10)
+        layer = dict(left=0, top=0, width=128, height=48, hidden=False, separation='Detail')
+        for value in ([155, 155, 155, 255], [155, 152, 153, 255]):
+            pixels = np.zeros_like(pen)
+            pixels[wedge] = value
+            pixels[5, 10:110] = value
+            alpha, _ = detail_ink([({'separation': 'Ink'}, pen), (layer, pixels),
+                                   ({}, pen), ({}, np.full_like(pen, 255))])
+            self.assertFalse(alpha[wedge].any())
+            self.assertTrue(alpha[5, 10:110].all())
+
+    def test_saved_clip_moves_only_fitted_fragments_from_cropped_layers(self):
+        pen = np.zeros((80, 128, 4), np.uint8)
+        detail = np.zeros((35, 98, 4), np.uint8)
+        hatch = np.zeros_like(detail)
+        detail[2, 2:90] = [120, 124, 122, 255]
+        detail[10, 4:7] = [110, 111, 114, 255]  # too short
+        detail[17, 2:90] = [112, 117, 116, 255]  # chromatic
+        detail[24, 2:90] = [123, 123, 123, 255]
+        hatch[7, 2:90] = [161, 162, 164, 255]
+        hatch[14, 2:90] = [135, 136, 139, 255]
+        pen[50, 12:100, 3] = 180  # overlaps the second hatch
+        paper = np.full_like(pen, 255)
+        records = [('ink', 'Ink', 0, 0, pen), ('fill', 'Detail', 10, 5, detail),
+                   ('fill', 'Hatching', 10, 36, hatch), ('source', 'Original', 0, 0, paper),
+                   ('paper', 'Paper', 0, 0, paper)]
+        meta = [dict(kind=k, name=name, separation=name, left=x, top=y,
+                     width=p.shape[1], height=p.shape[0], hidden=(k == 'source'))
+                for k, name, x, y, p in records]
+        header = json.dumps(dict(width=128, height=80, layers=meta)).encode()
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp)/'layers.gz', Path(tmp)/'result.clip'
+            with gzip.open(src, 'wb') as stream:
+                stream.write(struct.pack('<I', len(header))+header)
+                for *_, pixels in records:
+                    stream.write(pixels.tobytes())
+            write_clip(src, dst)
+            doc = ClipDocument.load(str(dst))
+            ids = {row['LayerName']: row['MainId'] for row in doc.layer_rows()}
+            saved = layer_render(doc.clip, doc.db, ids['Detail'])
+            self.assertFalse(saved[7, 12:100, 3].any())
+            self.assertFalse(saved[29, 12:100, 3].any())
+            np.testing.assert_array_equal(saved[15, 14:17], detail[10, 4:7])
+            np.testing.assert_array_equal(saved[22, 12:100], detail[17, 2:90])
+            saved = layer_render(doc.clip, doc.db, ids['Hatching'])
+            self.assertFalse(saved[43, 12:100, 3].any())
+            np.testing.assert_array_equal(saved[50, 12:100], hatch[14, 2:90])
+            self.assertEqual(len(doc.vector_layers()[0].strokes), 4)
 
     def test_pencil_crosses_layer_boundaries_without_absorbing_dots(self):
         pen = np.zeros((40, 120, 4), np.uint8)

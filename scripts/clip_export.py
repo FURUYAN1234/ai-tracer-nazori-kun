@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 from scipy import ndimage as ndi
-from PIL import __version__ as pillow_version
+from PIL import Image, __version__ as pillow_version
 from packaging.version import Version
 
 HERE = Path(__file__).resolve().parent
@@ -54,6 +54,38 @@ def read_payload(stream):
     return width, height, records
 
 
+def recover_line_fragments(records, occupied, candidates, details):
+    """Reunite short near-gray fragments with the pen before fitting.
+
+    Separation can put even three pixels from one stroke on another
+    layer. Do not require a complete ridge on that layer alone. The
+    combined stroke must still pass the normal fit and ownership tests.
+    """
+    existing = {index: take for index, _, take in details}
+    for index, (layer, pixels) in enumerate(records[1:-2], 1):
+        if layer["hidden"] or layer.get("separation") not in ("Hatching", "Detail"):
+            continue
+        x, y = layer["left"], layer["top"]
+        h, w = pixels.shape[:2]
+        box = np.s_[y:y+h, x:x+w]
+        eligible = (pixels[:, :, 3] == 255) & (occupied[box] == 1)
+        eligible &= candidates[box] == 0
+        if not eligible.any():
+            continue
+        # The local separation already composites these pixels over white.
+        # Use their luminance, not a single channel or the hidden original.
+        gray = np.asarray(Image.fromarray(pixels).convert("L"))
+        eligible &= gray <= 180
+        rgb = pixels[:, :, :3]
+        eligible[eligible] = np.ptp(rgb[eligible], axis=1) <= 4
+        if eligible.any():
+            candidates[box][eligible] = 255-gray[eligible]
+            if index in existing:
+                existing[index] |= eligible
+            else:
+                details.append((index, box, eligible))
+
+
 def detail_ink(records):
     """Propose neutral line detail for fitting without moving unfit pixels."""
     meta, pen = records[0]
@@ -69,7 +101,16 @@ def detail_ink(records):
     for layer, pixels in records[1:-2]:
         x, y = layer["left"], layer["top"]
         h, w = pixels.shape[:2]
-        occupied[y:y+h, x:x+w] += pixels[:, :, 3] > 0
+        occupied_box = occupied[y:y+h, x:x+w]
+        opacity = pixels[:, :, 3]
+        occupied_box += opacity > 0
+        if not layer["hidden"] and layer.get("separation") in ("Hatching", "Detail"):
+            # Protect the entire connected shape, including tapered tips
+            # that a fixed-size opening alone would separate from a fill.
+            core = ndi.minimum_filter(opacity, size=5, mode="constant") == 255
+            if core.any():
+                occupied_box += ndi.binary_propagation(
+                    core, mask=opacity == 255, structure=np.ones((3, 3)))
     for index, (layer, pixels) in enumerate(records[1:-2], 1):
         role = layer.get("separation")
         if layer["hidden"] or role not in ("Detail", "Hatching", "Wash", "Dots"):
@@ -85,7 +126,8 @@ def detail_ink(records):
         candidates[box][take] = 255-gray[take]
         details.append((index, box, take))
     if not details:
-        return alpha, []
+        recover_line_fragments(records, occupied, candidates, details)
+        return candidates, details
     # A long pencil stroke may have been split among several layers.
     # Accept complete narrow components, never a rim of a broad wash.
     # Halftone alone does not count as evidence of a continuous line.
@@ -108,6 +150,7 @@ def detail_ink(records):
             take &= own | (whole[box] & ridges[box])
         remove = (alpha[box] == 0) & (pixels[:, :, 3] > 0) & ~take
         candidates[box][remove] = 0
+    recover_line_fragments(records, occupied, candidates, details)
     return candidates, details
 
 

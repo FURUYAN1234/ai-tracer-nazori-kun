@@ -16,11 +16,17 @@ We used the development build above as the baseline. The new fit looks for susta
 
 At crossings, the exporter measures the direction and width of four arms outside the junction and checks for ink along each proposed connection. We combined seven width pairs, seven crossing angles and three rotations. The number of cases with exactly two long strokes spanning opposite ends rose from 93 to 147 out of 147. This synthetic test cannot establish the artist’s original pen movements.
 
-The fraction of centerline samples below opacity level 155 and each stroke’s median radius set tolerances for position and width. Bends and tone changes retain points. The exporter tests sparser curves by rendering them. The pilot now has 5,991 strokes and 48,430 points. Before brush rendering, 186,854 pixels overlap the original pen mask and 3,133 lie outside it, giving 75.19% IoU. This metric counts recovered detail outside the pen mask as spill.
+The fraction of centerline samples below opacity level 155 and each stroke’s median radius set tolerances for position and width. Bends and tone changes retain points. The exporter tests sparser curves by rendering them. The pilot in this test had 5,991 strokes and 48,430 points. Before brush rendering, 186,854 pixels overlap the original pen mask and 3,133 lie outside it, giving 75.19% IoU. This metric counts recovered detail outside the pen mask as spill.
 
 We compared full-size vector-only previews saved by CLIP STUDIO PAINT over white against the complete source, thresholding both at luminance 180. IoU changed from 78.31% to 93.47% on the bundled line drawing, 66.92% to 70.22% on the detailed drawing and 44.89% to 44.02% on the pilot. Excess pixels on the line drawing fell from 16,706 to 1,235, while recall fell from 96.93% to 95.12%. Recall on the detailed drawing rose from 72.08% to 73.79%, while mean absolute luminance error grew from 10.95 to 11.53. The source includes fills and shadows retained on separate layers, so these scores also reflect the amount of ink left on raster layers.
 
-The saved pilot on the right in the README includes the raster layers with the original hidden. Moving one strand one pixel to the right changed 79 points. Composite IoU was 95.74%. On the test machine CLIP STUDIO PAINT sometimes stopped responding after writing the file. We verified the saved data before restarting the test instance.
+The pilot saved in the adaptive fitting test includes the raster layers with the original hidden. Moving one strand one pixel to the right changed 79 points. Composite IoU was 95.74%. On the test machine CLIP STUDIO PAINT sometimes stopped responding after writing the file. We verified the saved data before restarting the test instance.
+
+## Recovering short fragments after layer separation
+
+On white paper the exporter considers opaque Hatching and Detail pixels together with the pen line if their luminance is at most 180 and their RGB channels differ by at most four levels. Overlapping pixels are excluded. An opaque 5 × 5 patch protects its entire eight-connected opaque component, keeping tapered shadow tips attached. Only fitted fragments move to the vector layer. Black ink with variable opacity can lose a slight tint.
+
+In the new pilot example on the right in the README, only 79 points on one strand moved out of 48,672 points across 5,496 strokes. Before brush rendering, 189,343 pixels overlapped the pen mask and 11,726 fell outside it, giving 73.65% IoU. Comparing the saved vectors alone with the full source gave 95.25% IoU for the monochrome drawing, 81.99% for the detailed drawing and 46.24% for the pilot. On the detailed drawing, missed pixels fell from 45,111 to 23,063 while excess pixels rose from 8,748 to 9,686. The edited pilot composite went from 95.74% to 95.46% IoU and from 5.98 to 6.24 mean absolute luminance error.
 
 ## v1.0.0 · Separate source layers
 
