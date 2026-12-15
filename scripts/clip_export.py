@@ -12,7 +12,7 @@ from packaging.version import Version
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "vendor" / "clipvec")]
-from clip_strokes import FAINT_INK, fine_ridges, split_ink
+from clip_strokes import FAINT_INK, fine_ridges, paint_path, split_ink
 from clipvec.document import ClipDocument
 from clipvec.vector import Point, Stroke
 
@@ -90,7 +90,7 @@ def detail_ink(records):
     """Propose neutral line detail for fitting without moving unfit pixels."""
     meta, pen = records[0]
     alpha = pen[:, :, 3]
-    if (meta.get("separation") != "Ink" or meta.get("hidden")
+    if (meta.get("separation") != "Ink" or meta.get("hidden") or records[-2][0].get("hidden") is False
             or records[-1][0].get("hidden") or not np.all(records[-1][1] == 255)):
         return alpha, []
     candidates = alpha.copy()
@@ -154,6 +154,220 @@ def detail_ink(records):
     return candidates, details
 
 
+def accent_bridges(available):
+    """Require two consecutive dark pixels on each side of a weak link."""
+    h, w = available.shape
+    dark = np.pad(available >= 75, 2)
+    bridge = np.zeros_like(available, bool)
+    for dy, dx in ((0, 1), (1, 0), (1, 1), (1, -1)):
+        def shifted(k):
+            y, x = 2+k*dy, 2+k*dx
+            return dark[y:y+h, x:x+w]
+        bridge |= shifted(-2) & shifted(-1) & shifted(1) & shifted(2)
+    return bridge & (available == 0)
+
+
+def curved_accent(mask, tone, box):
+    """Follow the middle of each unbranched cross-section of a short curve."""
+    vertical = mask.shape[0] > mask.shape[1]
+    if vertical:
+        mask, tone = mask.T, tone.T
+    counts = mask.sum(axis=0)
+    if counts.max() > 3 or counts.min() == 0:
+        return None
+    lo = mask.argmax(axis=0)
+    hi = len(mask)-1-mask[::-1].argmax(axis=0)
+    if np.any(hi-lo+1 != counts):
+        return None
+    across = (lo+hi+1)*.5
+    if np.any(abs(np.diff(across)) > 1.5):
+        return None
+    xy = np.column_stack((np.arange(len(across))+.5, across))
+    if vertical:
+        xy = xy[:, ::-1]
+    xy += [box[1].start, box[0].start]
+    levels = np.where(mask, tone, 0).max(axis=0)
+    # Retain a knot at each turn and change in width or opacity.
+    keep = ((np.diff(across, 2) != 0) | (np.diff(counts, 2) != 0)
+            | (abs(np.diff(levels.astype(int), 2)) > 18))
+    # Guard each transition on both sides: a long straight segment can
+    # otherwise pull the neighboring spline tangent outside a one-pixel arc.
+    keep = ndi.maximum_filter1d(np.r_[True, keep, True], 3)
+    keep[::3] = True
+    radii = counts*.5
+    # Round caps have to fit inside the first and last chord as well.
+    for end, neighbor in ((0, 1), (-1, -2)):
+        xy[end] += (xy[neighbor]-xy[end])*(radii[end]-.5)
+    points = np.column_stack((xy, radii, levels/255))[keep]
+    return points if np.all(np.linalg.norm(np.diff(points[:, :2], axis=0), axis=1) > 0) else None
+
+
+def repeated_marks(boxes):
+    """Protect runs of identical, evenly spaced screen cells, including the ends."""
+    rows = {}
+    for i, box in enumerate(boxes, 1):
+        y, x = box
+        h, w = y.stop-y.start, x.stop-x.start
+        if min(h, w) <= 3 and max(h, w) >= 4:
+            rows.setdefault((True, h, w, x.start), []).append((y.start, i))
+            rows.setdefault((False, h, w, y.start), []).append((x.start, i))
+    protected = set()
+    for group in rows.values():
+        if len(group) < 3:
+            continue
+        group.sort()
+        for (a, i), (b, j), (c, k) in zip(group, group[1:], group[2:]):
+            if b-a == c-b <= 24:
+                protected.update((i, j, k))
+    return protected
+
+
+def residual_accents(records, alpha, residual, details):
+    """Fit slender islands left over after the main paths have claimed ink."""
+    meta, pen = records[0]
+    if (meta.get("separation") != "Ink" or meta.get("hidden") or records[-2][0].get("hidden") is False
+            or records[-1][0].get("hidden") or not np.all(records[-1][1] == 255)):
+        return []
+    # Never pull an edge off a solid or use a layer occluded by another.
+    # Reuse only unclaimed candidates from Detail / Hatching. Dots must
+    # independently pass the shape test, even when every pixel is gray.
+    available = np.zeros_like(alpha)
+    owner = np.zeros_like(alpha, dtype=np.uint16)
+    for index, box, take in details:
+        if records[index][0].get("separation") in ("Detail", "Hatching"):
+            available[box][take] = residual[box][take]
+            owner[box][take] = index
+    occupied = (pen[:, :, 3] > 0).astype(np.uint16)
+    dots, washes = [], []
+    for index, (layer, pixels) in enumerate(records[1:-2], 1):
+        x, y = layer["left"], layer["top"]
+        h, w = pixels.shape[:2]
+        box = np.s_[y:y+h, x:x+w]
+        occupied[box] += pixels[:, :, 3] > 0
+        if not layer["hidden"] and layer.get("separation") == "Dots":
+            dots.append((index, box))
+        if not layer["hidden"] and layer.get("separation") == "Wash":
+            washes.append((index, box))
+    proposed = []
+    for index, box in dots:
+        pixels = records[index][1]
+        take = (pixels[:, :, 3] == 255) & (occupied[box] == 1) & (alpha[box] == 0)
+        if not take.any():
+            continue
+        take[take] = np.ptp(pixels[:, :, :3][take], axis=1) <= 4
+        value = 255-np.asarray(Image.fromarray(pixels).convert("L"))
+        take &= value >= 75
+        if take.any():
+            available[box][take] = value[take]
+            owner[box][take] = index
+            proposed.append((index, box, take))
+    if not available.any():
+        return []
+    if washes:
+        links = accent_bridges(available)
+        for index, box in washes:
+            pixels = records[index][1]
+            take = links[box] & (pixels[:, :, 3] == 255) & (occupied[box] == 1) & (alpha[box] == 0)
+            if take.any():
+                colors = pixels[:, :, :3][take]
+                values = 255-np.asarray(Image.fromarray(pixels).convert("L"))
+                take[take] = np.ptp(colors, axis=1) <= 4
+                take &= (values >= 54) & (values <= 76)
+                available[box][take] = values[take]
+                proposed.append((index, box, take))
+    del occupied
+    labels, count = ndi.label(available >= 54, structure=np.ones((3, 3)))
+    sizes = np.bincount(labels.ravel(), minlength=count+1)
+    keep = (sizes >= 4) & (sizes <= 64)
+    keep[0] = False
+    if not keep.any():
+        return []
+    # Limit both work and output on large sheets of regular screen tone.
+    if keep.sum() > 25000 or sizes[keep].sum() > 350_000:
+        return []
+    compact = np.cumsum(keep, dtype=np.int32)
+    compact[~keep] = 0
+    labels = compact[labels]
+    claimed = np.zeros_like(alpha, bool)
+    strokes = []
+    boxes = ndi.find_objects(labels)
+    repeated = repeated_marks(boxes)
+    dot_ids = {index for index, _ in dots}
+    for i, box in enumerate(boxes, 1):
+        if len(strokes) >= 12000:
+            break
+        h, w = (s.stop-s.start for s in box)
+        if max(h, w) < 4:
+            continue
+        mask = labels[box] == i
+        # A verified Wash dip has owner zero. Mere contact across layers
+        # is not enough: require an extended, unbranched run of similar tone.
+        ids = owner[box][mask]
+        source = ids.max()
+        mixed = np.any((ids != 0) & (ids != source))
+        if mixed:
+            if max(h, w) < 6 or i in repeated or np.ptp(available[box][mask]) > 64:
+                continue
+            section = mask.T if h > w else mask
+            width = section.sum(axis=0)
+            if width.max() > 3 or np.any(abs(np.diff(section.argmax(axis=0)+width*.5)) > 1.5):
+                continue
+            if np.any(len(section)-section[::-1].argmax(axis=0)-section.argmax(axis=0) != width):
+                continue
+        if source in dot_ids or (mixed and not dot_ids.isdisjoint(ids)):
+            if (i in repeated or max(h, w) < 5 or (min(h, w) > 1 and mask.all())
+                    or (np.any(ids == 0) and np.count_nonzero(ids) < 6)):
+                continue
+            if not ((mask[1:] & mask[:-1]).any() or (mask[:, 1:] & mask[:, :-1]).any()):
+                continue
+        y, x = np.nonzero(mask)
+        coords = np.column_stack((x, y))+.5
+        center = coords.mean(axis=0)
+        local = coords-center
+        values, axes = np.linalg.eigh(local.T@local)
+        if values[1] < (10 if mixed else 6)*values[0]:
+            continue
+        along = local@axes[:, 1]
+        length = np.ptp(along)
+        if length < 3 or len(x) > 3*(length+1):
+            continue
+        # Reconstruct a two-point stroke, then compare its actual round
+        # caps against the island. Reject gaps and neighboring dot pickup.
+        radius = max(.5, .5*len(x)/(length+1))
+        inset = radius-.5
+        ends = np.array([along.min()+inset, along.max()-inset])
+        xy = center + ends[:, None]*axes[:, 1] + [box[1].start, box[0].start]
+        points = np.column_stack((xy, [radius, radius]))
+        tone = available[box][y, x]
+        levels = np.array([np.median(tone[along <= 0]), np.median(tone[along > 0])])
+        # Preserve the dip rather than drawing a dark line through it.
+        weak = np.flatnonzero((tone < 75) & (along > ends[0]+.5) & (along < ends[1]-.5))
+        if weak.size:
+            positions = np.unique(np.round(along[weak], 1))
+            knots = np.r_[ends[0], positions, ends[1]]
+            centers = center + knots[:, None]*axes[:, 1] + [box[1].start, box[0].start]
+            points = np.column_stack((centers, np.full(len(knots), radius)))
+            levels = np.r_[levels[0], [tone[np.argmin(abs(along-p))] for p in positions], levels[1]]
+        area, predicted = paint_path(points, alpha.shape)
+        if np.any(predicted & (labels[area] != i)) or predicted.sum() < .85*len(x):
+            stroke = curved_accent(mask, available[box], box)
+            if stroke is None:
+                continue
+            area, predicted = paint_path(stroke, alpha.shape)
+            if np.any(predicted & (labels[area] != i)) or predicted.sum() < .85*len(x):
+                continue
+        else:
+            stroke = np.column_stack((points, levels/255))
+        strokes.append(stroke)
+        claimed[area] |= predicted
+    residual[claimed] = 0
+    for index, box, eligible in proposed:
+        take = claimed[box] & eligible
+        if take.any():
+            details.append((index, box, take))
+    return strokes
+
+
 def brush_radii(line):
     radius, opacity = line[:, 2], line[:, 3]
     compensation = np.interp(radius, [.5, 1, 1.5, 2, 3.5, 6],
@@ -181,6 +395,7 @@ def write_clip(source, destination):
     _, ink = records[0]
     alpha, details = detail_ink(records)
     lines, residual = split_ink(alpha, pen=ink[:, :, 3])
+    lines.extend(residual_accents(records, alpha, residual, details))
     # Commit only pixels actually claimed by an accepted stroke. The
     # original ink mask remains the denominator of the coverage header.
     for index, box, take in details:
@@ -193,7 +408,8 @@ def write_clip(source, destination):
     residual[ink[:, :, 3] == 0] = 0
     document = ClipDocument.new(width, height)
     original_vector = document.vector_layers()[0]
-    document.set_layer_props(original_vector.layer_id, name="ペン線（ベクター）")
+    document.set_layer_props(original_vector.layer_id, name="ペン線（ベクター）",
+                             visible=not records[0][0]["hidden"])
     brush = document.default_brush_id()
     strokes = []
     for line in lines:

@@ -492,6 +492,47 @@ def evaluate_path(points, alpha):
     return quality, points, region, mask
 
 
+def refit_edges(fit, alpha):
+    """Project missed edge pixels onto the local normal and verify the edit."""
+    score, points, region, painted = fit
+    if len(points) < 3:
+        return fit
+    # Leave caps, tight reversals and junction endpoints anchored. Probe
+    # both edges independently so one-sided loss shifts the center too.
+    mid = points[1:-1]
+    tangent = points[2:, :2]-points[:-2, :2]
+    length = np.linalg.norm(tangent, axis=1)
+    normal = tangent[:, ::-1]*[-1, 1]/np.maximum(length[:, None], 1.)
+    offsets = (mid[:, 2]+.26)[:, None]*normal
+    probe = np.stack((mid[:, :2]-offsets, mid[:, :2]+offsets))
+    x, y = np.floor(probe).astype(int).transpose(2, 0, 1)
+    rows, cols = region
+    inside = (x >= cols.start) & (x < cols.stop) & (y >= rows.start) & (y < rows.stop)
+    x = x.clip(cols.start, cols.stop-1)
+    y = y.clip(rows.start, rows.stop-1)
+    missing = inside & ~painted[y-rows.start, x-cols.start] & (alpha[y, x] >= 64)
+    missing &= (length >= 1.) & (mid[:, 2] <= 4.)
+    if not missing.any():
+        return fit
+    distance = abs((x+.5-mid[:, 0])*normal[:, 0]+(y+.5-mid[:, 1])*normal[:, 1])
+    delta = np.where(missing, np.clip(distance-mid[:, 2]+.04, 0., .32), 0.)
+    if not delta.any():
+        return fit
+    trial = points.copy()
+    trial[1:-1, :2] += normal*((delta[1]-delta[0])*.5)[:, None]
+    trial[1:-1, 2] += delta.mean(axis=0)
+    area, mask = paint_path(trial, alpha.shape)
+    # A longer spline can overshoot far from a changed control point.
+    # Accept only on a strict gain without extra paint on paper.
+    spill = np.count_nonzero(mask & (alpha[area] < 32))
+    gain = np.count_nonzero(mask & (alpha[area] >= 64))-6*spill
+    if (gain > score and spill <= np.count_nonzero(painted & (alpha[region] < 32))
+            and np.count_nonzero(mask & (alpha[area] < 64))
+            <= np.count_nonzero(painted & (alpha[region] < 64))):
+        return gain, trial, area, mask
+    return fit
+
+
 def solid_cores(distance, limit):
     """Keep long pen marks editable even on pages dominated by fine ink."""
     core = distance > limit+1
@@ -661,7 +702,8 @@ def split_ink(alpha, *, pen=None):
             continue
         levels = center_tone(original, samples)
         tone = ndi.median_filter(levels, size=3, mode='nearest')
-        _, points, region, predicted = adaptive_fit(samples, alpha, detail, tone)
+        fit = adaptive_fit(samples, alpha, detail, tone)
+        _, points, region, predicted = refit_edges(fit, alpha)
         count = np.count_nonzero(predicted)
         if not count:
             continue

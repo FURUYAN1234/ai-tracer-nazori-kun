@@ -26,7 +26,15 @@ The pilot saved in the adaptive fitting test includes the raster layers with the
 
 On white paper the exporter considers opaque Hatching and Detail pixels together with the pen line if their luminance is at most 180 and their RGB channels differ by at most four levels. Overlapping pixels are excluded. An opaque 5 × 5 patch protects its entire eight-connected opaque component, keeping tapered shadow tips attached. Only fitted fragments move to the vector layer. Black ink with variable opacity can lose a slight tint.
 
-In the new pilot example on the right in the README, only 79 points on one strand moved out of 48,672 points across 5,496 strokes. Before brush rendering, 189,343 pixels overlapped the pen mask and 11,726 fell outside it, giving 73.65% IoU. Comparing the saved vectors alone with the full source gave 95.25% IoU for the monochrome drawing, 81.99% for the detailed drawing and 46.24% for the pilot. On the detailed drawing, missed pixels fell from 45,111 to 23,063 while excess pixels rose from 8,748 to 9,686. The edited pilot composite went from 95.74% to 95.46% IoU and from 5.98 to 6.24 mean absolute luminance error.
+In the pilot test with fragment recovery, only 79 points on one strand moved out of 48,672 points across 5,496 strokes. Before brush rendering, 189,343 pixels overlapped the pen mask and 11,726 fell outside it, giving 73.65% IoU. Comparing the saved vectors alone with the full source gave 95.25% IoU for the monochrome drawing, 81.99% for the detailed drawing and 46.24% for the pilot. On the detailed drawing, missed pixels fell from 45,111 to 23,063 while excess pixels rose from 8,748 to 9,686. The edited pilot composite went from 95.74% to 95.46% IoU and from 5.98 to 6.24 mean absolute luminance error.
+
+## Local correction from the rendered stroke
+
+The exporter probes both sides along the local normal, shifts the center and radius toward missed ink and renders the entire stroke again. Endpoints stay fixed. The correction must improve the score without increasing spill below either ink level 32 or 64. The simulated brush and the actual CLIP STUDIO PAINT brush can differ.
+
+For remaining components of 4 to 64 pixels, the exporter fits a segment along the principal axis, then tries the centers of successive cross sections if the segment fails. The prediction must cover at least 85% of the component and stay inside it. Checks for diagonal dot chains and evenly spaced screen cells protect tone. Cross-layer joins have additional length, tone and branching checks. Above 25,000 candidates or 350,000 candidate pixels the extra pass is skipped. It adds at most 12,000 strokes and leaves unclaimed pixels on the raster layers.
+
+In CLIP STUDIO PAINT 4.1.4 the vector-only IoU was 95.50% for monochrome, 83.81% for detailed monochrome and 46.64% for the pilot. Missed pixels on the detailed drawing fell from 23,063 to 19,634 and excess pixels rose from 9,686 to 9,818. The pilot on the right in the README retained 5,525 strokes and 48,692 points. Moving 79 points on one strand one pixel right gave 95.37% composite IoU and a mean absolute luminance error of 6.33.
 
 ## v1.0.0 · Separate source layers
 

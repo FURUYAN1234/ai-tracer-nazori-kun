@@ -17,6 +17,131 @@ from skimage.draw import line
 
 
 class ClipStrokesTests(unittest.TestCase):
+    def test_screen_patterns_and_touching_layer_fragments_remain_raster(self):
+        import clip_export as ce
+        pen = np.zeros((48, 90, 4), np.uint8)
+        marks, detail = pen.copy(), pen.copy()
+        gray = [120, 122, 122, 255]
+        marks[np.arange(4), np.arange(4)] = gray
+        marks[9:11, 3:9] = marks[15, 3:7] = gray
+        marks[19, 4:6] = detail[19, 6:8] = gray
+        for y in range(25, 45, 5):
+            marks[y, 8:16] = gray
+        layer = dict(left=0, top=0, width=90, height=48, hidden=False)
+        records = [({'separation': 'Ink'}, pen), (dict(layer, separation='Dots'), marks),
+                   (dict(layer, separation='Detail'), detail), ({'hidden': True}, pen),
+                   ({}, np.full_like(pen, 255))]
+        alpha, details = ce.detail_ink(records)
+        rest = alpha.copy()
+        self.assertFalse(ce.residual_accents(records, alpha, rest, details))
+        np.testing.assert_array_equal(rest, alpha)
+        records[-2][0]['hidden'] = False
+        self.assertFalse(ce.detail_ink(records)[0].any())
+
+    def test_layer_transition_requires_direction_and_similar_tone(self):
+        import clip_export as ce
+        pen = np.zeros((36, 48, 4), np.uint8)
+        dots, marks = pen.copy(), pen.copy()
+        for y in (4, 12, 20):
+            dots[y, 5:10] = [120, 121, 120, 255]
+        marks[4, 10:15] = [125, 123, 124, 255]
+        marks[12, 10:15] = [30, 31, 30, 255]
+        marks[20:25, 10] = [120, 121, 120, 255]
+        layer = dict(left=0, top=0, width=48, height=36, hidden=False)
+        records = [({'separation': 'Ink'}, pen), (dict(layer, separation='Dots'), dots),
+                   (dict(layer, separation='Detail'), marks), ({}, pen), ({}, np.full_like(pen, 255))]
+        alpha, details = ce.detail_ink(records)
+        rest = alpha.copy()
+        strokes = ce.residual_accents(records, alpha, rest, details)
+        self.assertEqual(len(strokes), 1)
+        self.assertEqual(np.ptp(strokes[0][:, 0]), 9.)
+        self.assertTrue(np.all(rest[4, 10:15] == 0))
+        self.assertTrue(np.all(rest[12, 10:15] > 0))
+
+    def test_refit_moves_off_center_stroke_without_widening_the_other_side(self):
+        import clip_strokes as cs
+        alpha = np.zeros((32, 100), np.uint8)
+        alpha[14:17, 4:97] = 220
+        points = np.array([[x, 15.84, 1.2] for x in range(6, 96, 5)])
+        first = cs.evaluate_path(points, alpha)
+        score, adjusted, _, _ = cs.refit_edges(first, alpha)
+        self.assertGreater(score, first[0])
+        self.assertLess(adjusted[2:-2, 1].mean(), 15.84)
+        self.assertLessEqual(np.max(adjusted[:, 2]), 1.5)
+        np.testing.assert_array_equal(adjusted[[0, -1]], points[[0, -1]])
+
+    def test_residual_accents_require_shape_and_continuous_ink(self):
+        import clip_export as ce
+        pen = np.zeros((60, 106, 4), np.uint8)
+        marks = np.zeros((50, 96, 4), np.uint8)
+        marks[4, 7:19] = [130, 132, 131, 255]
+        marks[10, 8:24:2] = [125, 125, 125, 255]
+        marks[16:18, 7:9] = [120, 120, 120, 255]
+        marks[22:25, 7:10] = [120, 120, 120, 255]
+        marks[32, 7:19] = [120, 130, 120, 255]
+        marks[38, 7:19] = [120, 120, 120, 255]
+        marks[42, 7:19] = [120, 120, 120, 255]
+        layer = dict(separation='Dots', left=3, top=1, width=96, height=50, hidden=False)
+        block = np.zeros_like(marks)
+        block[38, 7:19, 3] = 128
+        records = [({'separation':'Ink'},pen), (layer,marks),
+                   (dict(layer,separation='Base',hidden=True),block),
+                   ({},pen), ({},np.full_like(pen,255))]
+        alpha, details = ce.detail_ink(records)
+        residual = alpha.copy()
+        lines = ce.residual_accents(records, alpha, residual, details)
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(all(np.ptp(s[:, 0]) >= 10 for s in lines))
+        taken = np.zeros_like(marks[:, :, 3], bool)
+        for i, _, take in details:
+            self.assertEqual(i, 1)
+            taken |= take & (residual[1:51, 3:99] == 0)
+        self.assertEqual(taken.sum(), 24)
+        self.assertTrue(taken[[4, 42], 7:19].all())
+        layer['hidden'] = True
+        self.assertFalse(ce.residual_accents(records, alpha, residual, []))
+
+    def test_short_fragments_need_aligned_support_across_a_faint_gap(self):
+        import clip_export as ce
+        pen = np.zeros((36, 64, 4), np.uint8)
+        dots, wash = pen.copy(), pen.copy()
+        for y in (4, 12, 20, 28):
+            dots[y, 12:15] = dots[y, 16:19] = [135, 136, 137, 255]
+        wash[4, 15] = [193, 194, 195, 255]
+        wash[12, 15] = [193, 199, 195, 255]
+        wash[20, 15] = [243, 243, 243, 255]
+        # A screen of isolated dots must not turn into long pencil strokes.
+        dots[4, 30:60:2] = [100, 100, 100, 255]
+        wash[4, 31:59:2] = [190, 190, 190, 255]
+        layer = dict(left=0, top=0, width=64, height=36, hidden=False)
+        records = [({'separation': 'Ink'}, pen), (dict(layer, separation='Dots'), dots),
+                   (dict(layer, separation='Wash'), wash), ({}, pen), ({}, np.full_like(pen, 255))]
+        alpha, details = ce.detail_ink(records)
+        rest = alpha.copy()
+        lines = ce.residual_accents(records, alpha, rest, details)
+        self.assertEqual(len(lines), 1)
+        self.assertAlmostEqual(np.ptp(lines[0][:, 0]), 6.)
+        self.assertLess(lines[0][:, 3].min(), .28)
+        self.assertTrue(any(i == 2 and take[4, 15] for i, _, take in details))
+
+    def test_curved_accent_stays_inside_its_ink_and_leaves_round_dots(self):
+        import clip_export as ce
+        pen = np.zeros((30, 64, 4), np.uint8)
+        marks = np.zeros_like(pen)
+        x = np.arange(9, 26)
+        y = 7+np.rint(.05*(x-17)**2).astype(int)
+        marks[y, x] = [150, 152, 150, 255]
+        marks[15:18, 20:23] = [140, 140, 140, 255]
+        marks[21:23, 8:10] = marks[21:23, 12:14] = [160, 160, 160, 255]
+        layer = dict(left=0, top=0, width=64, height=30, hidden=False, separation='Dots')
+        records = [({'separation': 'Ink'}, pen), (layer, marks), ({}, pen), ({}, np.full_like(pen, 255))]
+        alpha, details = ce.detail_ink(records)
+        strokes = ce.residual_accents(records, alpha, alpha.copy(), details)
+        self.assertEqual(len(strokes), 1)
+        area, predicted = paint_path(strokes[0], alpha.shape)
+        self.assertEqual(predicted.sum(), len(x))
+        self.assertFalse(np.any(predicted & (marks[area][:, :, 3] == 0)))
+
     def test_hairline_calibration_preserves_tone_and_broad_radius(self):
         samples = np.array([[0, 0, .5, 1.], [1, 0, .5, .15], [2, 0, 6., .65]])
         radii = brush_radii(samples)
@@ -142,6 +267,17 @@ class ClipStrokesTests(unittest.TestCase):
             self.assertFalse(saved[43, 12:100, 3].any())
             np.testing.assert_array_equal(saved[50, 12:100], hatch[14, 2:90])
             self.assertEqual(len(doc.vector_layers()[0].strokes), 4)
+            meta[0]['hidden'] = True
+            header = json.dumps(dict(width=128, height=80, layers=meta)).encode()
+            with gzip.open(src, 'wb') as stream:
+                stream.write(struct.pack('<I', len(header))+header)
+                for *_, pixels in records:
+                    stream.write(pixels.tobytes())
+            write_clip(src, dst)
+            result = ClipDocument.load(str(dst))
+            vector = result.vector_layers()[0]
+            self.assertTrue(all(not r['LayerVisibility'] for r in result.layer_rows()
+                                if r['MainId'] == vector.layer_id))
 
     def test_pencil_crosses_layer_boundaries_without_absorbing_dots(self):
         pen = np.zeros((40, 120, 4), np.uint8)
