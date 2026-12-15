@@ -44,7 +44,13 @@ We measured 600 horizontal strokes in CLIP STUDIO PAINT EX 4.1.4 at antialias le
 
 At luminance ≤180 in full-size saved previews, vector-only IoU reached 95.85% on monochrome, 84.53% on detailed monochrome and 46.76% on the pilot. Compared with local correction, monochrome had 463 fewer excess pixels and 192 more missed pixels. Detailed monochrome had 2,075 fewer excess pixels and 448 more missed pixels. All 18 straight and curved lines at nine tones remained visible across all 430 measured columns per line.
 
-The pilot on the right in the README kept 5,520 strokes and 48,700 points. Only the 79 points of one hair strand moved one pixel right. Composite IoU reached 95.54% with mean absolute luminance error 6.15. Excess pixels fell from 19,621 to 18,684 and misses rose from 1,482 to 1,600. Some vector and raster marks still overlap.
+The pilot in the brush correction test kept 5,520 strokes and 48,700 points. Only the 79 points of one hair strand moved one pixel right. Composite IoU reached 95.54% with mean absolute luminance error 6.15. Excess pixels fell from 19,621 to 18,684 and misses rose from 1,482 to 1,600. Some vector and raster marks still overlap.
+
+## Development build · Recovering faint lines across separated layers
+
+When exporting separated layers to CLIP with white paper and a hidden source, the exporter checks for thin marks left in screen tones, washes and detail layers. It can bridge one or two faint pixels if there is ink in the gap and a continuous line on both sides. The extra pass accepts narrow regions connected along pixel edges with a single peak across the stroke. It filters out periodic screen patterns, shadow tips and fringes along existing vectors. It transfers only pixels that the predicted brush footprint covers. We compared 12 brush settings in CLIP STUDIO PAINT and scaled the corrected radius by 0.7 and opacity by 0.9 for these additional strokes. These measurements use the calibration drawings and may differ on other styles.
+
+We compared full-size saved previews at luminance 180 or lower in CLIP STUDIO PAINT 4.1.4. The detailed drawing went from 4,885 to 5,076 strokes and from 66,407 to 68,506 control points. Vector-only IoU rose from 84.53% to 85.12%. Missed pixels fell from 20,082 to 18,835 and excess pixels rose from 7,743 to 7,963. Monochrome IoU stayed at 95.85%. The pilot on the right in the README retained 5,529 strokes and 48,777 points. We moved the 79 points of one strand of hair one pixel to the right. Vector-only IoU rose from 46.762% to 46.771%. The edited composite went from 95.537% to 95.530%, with 24 more excess pixels and 7 more missed pixels.
 
 ## v1.0.0 · Separate source layers
 

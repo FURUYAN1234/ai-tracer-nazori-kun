@@ -17,6 +17,100 @@ from skimage.draw import line
 
 
 class ClipStrokesTests(unittest.TestCase):
+    def test_faint_runs_between_layers_keep_parallel_strands_separate(self):
+        import clip_export as ce
+        ink = np.zeros((50, 70, 4), np.uint8)
+        mark = np.zeros((40, 50, 4), np.uint8)
+        wash = np.zeros_like(mark)
+        # The pale samples are genuine ink, not gaps to interpolate.
+        for y in (4, 8):
+            for x in range(5, 25):
+                if x in (5, 6, 10, 11, 14, 15, 18, 19, 20, 23, 24):
+                    wash[y, x] = [192, 193, 194, 255]
+                else:
+                    mark[y, x] = [165, 166, 164, 255]
+        mark[18, 5:30:2] = [165, 166, 164, 255]
+        wash[18, 6:30:2] = [192, 193, 194, 255]
+        for y in (24, 28, 32):
+            mark[y, 5:18] = [160, 161, 163, 255]
+        layer = dict(left=3, top=2, hidden=False, width=50, height=40)
+        records = [(dict(layer, separation="Ink"), ink),
+                   (dict(layer, separation="Dots"), mark), (dict(layer, separation="Wash"), wash),
+                   ({"hidden": True}, ink), ({"hidden": False}, np.full_like(ink, 255))]
+        moved = np.zeros(ink.shape[:2], np.uint8)
+        all_lines, rest = ce.prepare_brush_lines(list(records))
+        self.assertEqual(len(all_lines), 2)
+        self.assertFalse(rest.any())
+        lines = ce.recover_faint_runs(records, moved, moved.copy())
+        self.assertEqual(len(lines), 2)
+        np.testing.assert_allclose(sorted(s[0, 1] for s in lines), [6.5, 10.5])
+        for s in lines:
+            self.assertGreaterEqual(np.ptp(s[:, 0]), 18)
+            self.assertGreater(np.ptp(s[:, 3]), .06)
+        for index in (1, 2):
+            self.assertFalse(records[index][1][:12, :, 3].any())
+            np.testing.assert_array_equal(records[index][1][12:], (mark, wash)[index-1][12:])
+        self.assertEqual(np.count_nonzero(moved), 40)
+
+        # Single dips already handled by the first pass must not split
+        # the line into two when a longer dip sits between them.
+        for x in range(5, 25):
+            weak = x in (5, 6, 10, 14, 15, 18, 22)
+            wash[[4, 8], x] = [192, 193, 194, 255] if weak else 0
+            mark[[4, 8], x] = 0 if weak else [165, 166, 164, 255]
+        records[1] = (records[1][0], mark)
+        records[2] = (records[2][0], wash)
+        lines, _ = ce.prepare_brush_lines(records)
+        self.assertEqual(len(lines), 2)
+        self.assertGreaterEqual(min(np.ptp(s[:, 0]) for s in lines), 16)
+
+    def test_faint_runs_leave_color_overlays_and_shadow_tips_alone(self):
+        import clip_export as ce
+        ink = np.zeros((64, 72, 4), np.uint8)
+        dots = ink.copy()
+        block = ink.copy()
+        dots[7, 4:26] = [155, 161, 165, 255]
+        dots[12, 4:26] = [155, 156, 155, 245]
+        dots[17, 4:26] = dots[22, 4:26] = [155, 156, 155, 255]
+        block[17, 4:26, 3] = 180
+        dots[20:42, 26:45] = [155, 156, 155, 255]
+        # Fringe of an already claimed stroke, and a pair separated by
+        # a light trough. Neither is an isolated new stroke.
+        dots[47, 4:26] = dots[54:57, 4:26] = [155, 156, 155, 255]
+        dots[55, 4:26] = [204, 205, 204, 255]
+        layer = dict(left=0, top=0, hidden=False, width=72, height=64)
+        records = [(dict(layer, separation="Ink"), ink),
+                   (dict(layer, separation="Dots"), dots),
+                   (dict(layer, separation="Base", hidden=True), block),
+                   ({"hidden": True}, ink), ({"hidden": False}, np.full_like(ink, 255))]
+        moved = np.zeros(ink.shape[:2], np.uint8)
+        moved[48, 4:26] = 154
+        before = moved.copy()
+        self.assertFalse(ce.recover_faint_runs(records, moved, moved.copy()))
+        np.testing.assert_array_equal(moved, before)
+        np.testing.assert_array_equal(records[1][1], dots)
+
+    def test_faint_recovery_rejects_screens_and_split_shadows(self):
+        import clip_export as ce
+        ink = np.zeros((60, 70, 4), np.uint8)
+        dots, wash = ink.copy(), ink.copy()
+        dots[2:4, 4:11] = dots[7:10, 4:11] = [122, 123, 122, 255]
+        dots[14:23, 8:17][np.eye(9, dtype=bool)] = [122, 123, 122, 255]
+        for x in range(4, 28, 3):
+            dots[27, x:x+2] = [155, 156, 155, 255]
+            wash[27, x+2] = [192, 193, 194, 255]
+        dots[39, 6:24] = [130, 131, 132, 255]
+        wash[36:43, 24:35] = [80, 81, 82, 255]
+        meta = dict(left=0, top=0, hidden=False, width=70, height=60)
+        records = [(dict(meta, separation="Ink"), ink), (dict(meta, separation="Dots"), dots),
+                   (dict(meta, separation="Wash"), wash),
+                   ({"hidden": True}, ink), ({"hidden": False}, np.full_like(ink, 255))]
+        lines, rest = ce.prepare_brush_lines(records)
+        self.assertFalse(lines)
+        self.assertFalse(rest.any())
+        np.testing.assert_array_equal(records[1][1], dots)
+        np.testing.assert_array_equal(records[2][1], wash)
+
     def test_multiscale_join_requires_ink_and_consistent_curvature(self):
         import clip_refine as cr
         def line(xs, ys):

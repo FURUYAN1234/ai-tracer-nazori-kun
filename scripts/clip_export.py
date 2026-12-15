@@ -155,7 +155,7 @@ def detail_ink(records):
     return candidates, details
 
 
-def accent_bridges(available):
+def accent_bridges(available, faint=None):
     """Require two consecutive dark pixels on each side of a weak link."""
     h, w = available.shape
     dark = np.pad(available >= 75, 2)
@@ -165,6 +165,17 @@ def accent_bridges(available):
             y, x = 2+k*dy, 2+k*dx
             return dark[y:y+h, x:x+w]
         bridge |= shifted(-2) & shifted(-1) & shifted(1) & shifted(2)
+    if faint is not None:
+        # Fill both samples or neither. Otherwise a missing or coloured
+        # second pixel would leave an unsupported extension on one tip.
+        for transpose in (False, True):
+            strong = (available >= 75).T if transpose else available >= 75
+            weak = faint.T if transpose else faint
+            out = bridge.T if transpose else bridge
+            pairs = (strong[:, :-5] & strong[:, 1:-4] & weak[:, 2:-3] &
+                     weak[:, 3:-2] & strong[:, 4:-1] & strong[:, 5:])
+            out[:, 2:-3] |= pairs
+            out[:, 3:-2] |= pairs
     return bridge & (available == 0)
 
 
@@ -223,7 +234,27 @@ def repeated_marks(boxes):
     return protected
 
 
-def residual_accents(records, alpha, residual, details):
+def _shadow_support(records):
+    # Detect the connected silhouette before excluding overlapping layers.
+    support = np.zeros(records[0][1].shape[:2], bool)
+    for layer, pixels in records[1:-2]:
+        if not layer["hidden"] and layer.get("separation") in ("Dots", "Wash", "Detail", "Hatching", "Solid"):
+            gray = np.asarray(Image.fromarray(pixels).convert("L"))
+            support[_box(layer, pixels)] |= (pixels[:, :, 3] > 0) & (gray <= 217)
+    core = ndi.minimum_filter(support, 5, mode="constant")
+    if core.any():
+        return ndi.binary_propagation(core, mask=support, structure=np.ones((3, 3)))
+    return core
+
+
+def _periodic_dips(peaks):
+    high = peaks >= 75
+    if high.all() or not high.any():
+        return False
+    return any(np.array_equal(high[:-k], high[k:]) for k in range(2, min(9, len(high)//3+1)))
+
+
+def residual_accents(records, alpha, residual, details, protected=None):
     """Fit slender islands left over after the main paths have claimed ink."""
     meta, pen = records[0]
     if (meta.get("separation") != "Ink" or meta.get("hidden") or records[-2][0].get("hidden") is False
@@ -250,9 +281,12 @@ def residual_accents(records, alpha, residual, details):
         if not layer["hidden"] and layer.get("separation") == "Wash":
             washes.append((index, box))
     proposed = []
+    if protected is None:
+        protected = _shadow_support(records)
     for index, box in dots:
         pixels = records[index][1]
         take = (pixels[:, :, 3] == 255) & (occupied[box] == 1) & (alpha[box] == 0)
+        take &= ~protected[box]
         if not take.any():
             continue
         take[take] = np.ptp(pixels[:, :, :3][take], axis=1) <= 4
@@ -265,15 +299,21 @@ def residual_accents(records, alpha, residual, details):
     if not available.any():
         return []
     if washes:
-        links = accent_bridges(available)
+        faint = np.zeros_like(available, bool)
+        dips = []
         for index, box in washes:
             pixels = records[index][1]
-            take = links[box] & (pixels[:, :, 3] == 255) & (occupied[box] == 1) & (alpha[box] == 0)
+            take = (pixels[:, :, 3] == 255) & (occupied[box] == 1) & (alpha[box] == 0) & ~protected[box]
             if take.any():
-                colors = pixels[:, :, :3][take]
                 values = 255-np.asarray(Image.fromarray(pixels).convert("L"))
-                take[take] = np.ptp(colors, axis=1) <= 4
                 take &= (values >= 54) & (values <= 76)
+                take[take] = np.ptp(pixels[:, :, :3][take], axis=1) <= 4
+                faint[box] |= take
+                dips.append((index, box, take, values))
+        links = accent_bridges(available, faint)
+        for index, box, take, values in dips:
+            take &= links[box]
+            if take.any():
                 available[box][take] = values[take]
                 proposed.append((index, box, take))
     del occupied
@@ -316,6 +356,8 @@ def residual_accents(records, alpha, residual, details):
             if np.any(len(section)-section[::-1].argmax(axis=0)-section.argmax(axis=0) != width):
                 continue
         if source in dot_ids or (mixed and not dot_ids.isdisjoint(ids)):
+            if _periodic_dips(np.where(mask, available[box], 0).max(axis=int(h > w))):
+                continue
             if (i in repeated or max(h, w) < 5 or (min(h, w) > 1 and mask.all())
                     or (np.any(ids == 0) and np.count_nonzero(ids) < 6)):
                 continue
@@ -452,15 +494,132 @@ def _underpaint(records, residual):
     return under
 
 
+def _faint_path(mask, values, box):
+    """Trace a narrow island only if each transverse section has one peak."""
+    vertical = mask.shape[0] > mask.shape[1]
+    if vertical:
+        mask, values = mask.T, values.T
+    counts = mask.sum(axis=0)
+    if counts.min() == 0 or counts.max() > 3:
+        return None
+    lo = mask.argmax(axis=0)
+    hi = len(mask)-1-mask[::-1].argmax(axis=0)
+    if np.any(hi-lo+1 != counts):
+        return None
+    samples = np.where(mask, values, 0)
+    peak = samples.max(axis=0)
+    strong = peak >= 75
+    # Require consecutive support. A pale wash between periodic screen
+    # dots is not a stroke, even when the component is elongated.
+    if (strong.sum() < 4 or strong.mean() < .30 or not (strong[:-1] & strong[1:]).any()
+            or _periodic_dips(peak)
+            or np.any((samples[1:-1] < np.minimum(samples[:-2], samples[2:])) & mask[1:-1])
+            or np.any(abs(np.diff(peak.astype(int))) > 85)):
+        return None
+    center = np.average(np.broadcast_to(np.arange(len(mask))[:, None], mask.shape),
+                        axis=0, weights=samples.astype(float)**2)+.5
+    if np.any(abs(np.diff(center)) > 1.35) or np.any(abs(np.diff(center, 2)) > 1.4):
+        return None
+    xy = np.column_stack((np.arange(len(center))+.5, center))
+    if vertical:
+        xy = xy[:, ::-1]
+    xy += [box[1].start, box[0].start]
+    # A faint side sample contributes to the centroid, not a full pixel of width.
+    width = (samples >= 75).sum(axis=0)
+    radius = np.where(width >= 2, .89, .5)
+    keep = np.r_[True, (abs(np.diff(center, 2)) > .08) |
+                 (np.diff(radius, 2) != 0) | (abs(np.diff(peak.astype(int), 2)) > 8), True]
+    keep[::4] = True
+    return np.column_stack((xy, radius, peak/255))[keep]
+
+
+def recover_faint_runs(records, moved, residual, protected=None):
+    """Reassemble thin neutral marks left on different layers after fitting."""
+    occupied = (records[0][1][:, :, 3] > 0).astype(np.uint16)
+    for layer, pixels in records[1:-2]:
+        occupied[_box(layer, pixels)] += pixels[:, :, 3] > 0
+    available = np.zeros_like(moved)
+    if protected is None:
+        protected = _shadow_support(records)
+    layers = []
+    for index, (layer, pixels) in enumerate(records[1:-2], 1):
+        if layer["hidden"] or layer.get("separation") not in ("Dots", "Wash", "Detail", "Hatching"):
+            continue
+        box = _box(layer, pixels)
+        eligible = (pixels[:, :, 3] == 255) & (occupied[box] == 1) & (moved[box] == 0)
+        if not eligible.any():
+            continue
+        value = 255-np.asarray(Image.fromarray(pixels).convert("L"))
+        eligible &= (value >= 38) & ~protected[box]
+        eligible[eligible] = np.ptp(pixels[:, :, :3][eligible], axis=1) <= 4
+        available[box][eligible] = value[eligible]
+        layers.append((index, box))
+    if not available.any():
+        return []
+    pen = (records[0][1][:, :, 3] > 0) & (residual >= 38) & (occupied == 1)
+    available[pen] = residual[pen]
+    del occupied
+    labels, count = ndi.label(available > 0, structure=np.ones((3, 3)))
+    sizes = np.bincount(labels.ravel(), minlength=count+1)
+    keep = (sizes >= 6) & (sizes <= 100)
+    keep[0] = False
+    if not keep.any() or keep.sum() > 25000 or sizes[keep].sum() > 350000:
+        return []
+    compact = np.cumsum(keep, dtype=np.int32)
+    compact[~keep] = 0
+    labels = compact[labels]
+    boxes = ndi.find_objects(labels)
+    repeated = repeated_marks(boxes)
+    # Reject long fringes running alongside a vector. Short contact at
+    # the tip is common when the same strand crosses a layer boundary.
+    neighbor = ndi.maximum_filter(moved, size=3, mode="constant") >= 38
+    taken = np.zeros_like(available, bool)
+    strokes = []
+    for i, box in enumerate(boxes, 1):
+        if i in repeated or max(s.stop-s.start for s in box) < 6:
+            continue
+        mask = labels[box] == i
+        values = available[box]
+        if (min(mask.shape) > 1 and mask.all()) or ndi.label(mask)[1] != 1:
+            continue
+        if np.count_nonzero(neighbor[box] & mask) > .5*np.count_nonzero(mask):
+            continue
+        if values[mask].max() > 190 or not (mask & ~pen[box]).any():
+            continue
+        path = _faint_path(mask, values, box)
+        if path is None:
+            continue
+        area, painted = paint_path(path, available.shape)
+        if np.any(painted & (labels[area] != i)):
+            continue
+        covered = (labels[area] == i) & (available[area] >= 75)
+        if np.count_nonzero(covered & painted) < .9*np.count_nonzero(covered):
+            continue
+        strokes.append(path)
+        taken[area] |= painted
+    if strokes:
+        moved[taken] = available[taken]
+        residual[taken] = 0
+        for index, box in layers:
+            layer, pixels = records[index]
+            remove = taken[box] & (pixels[:, :, 3] > 0)
+            if remove.any():
+                pixels = pixels.copy()
+                pixels[:, :, 3][remove] = 0
+                records[index] = (layer, pixels)
+    return strokes
+
+
 def prepare_brush_lines(records):
     meta, ink = records[0]
     alpha, details = detail_ink(records)
     lines, residual = split_ink(alpha, pen=ink[:, :, 3])
-    lines.extend(residual_accents(records, alpha, residual, details))
-    refine = (lines and meta.get("separation") == "Ink" and not meta["hidden"]
+    refine = (meta.get("separation") == "Ink" and not meta["hidden"]
               and records[-2][0]["hidden"] and not records[-1][0]["hidden"]
               and np.all(records[-1][1] == 255))
     if refine:
+        protected = _shadow_support(records)
+        lines.extend(residual_accents(records, alpha, residual, details, protected))
         moved = np.where(residual == 0, alpha, 0)
         for index, box, take in details:
             selected = take & (residual[box] == 0)
@@ -477,12 +636,20 @@ def prepare_brush_lines(records):
             pixels[:, :, 3][take] = 0
             records[index] = (layer, pixels)
     residual[ink[:, :, 3] == 0] = 0
+    original_count = len(lines)
+    if refine:
+        lines.extend(recover_faint_runs(records, moved, residual, protected))
     for line in lines:
         radii = brush_radii(line)
         line[:, 3] = brush_opacity(line, radii)
         line[:, 2] = radii
     if refine:
         lines = fit_profiles(lines, moved, _underpaint(records, residual))
+        # These isolated runs retain their unclaimed antialiasing fringe.
+        # Calibrated separately from the main strokes in the saved preview.
+        for line in lines[original_count:]:
+            line[:, 2] *= .7
+            line[:, 3] *= .9
     return lines, residual
 
 
