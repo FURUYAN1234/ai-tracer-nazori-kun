@@ -42,12 +42,12 @@ To try this with the development build on Windows, open the left image in **Imag
 
 Windows開発版で左の画像を「画像一覧」から開き、「元絵をレイヤー分解」をオンにします。「濃さのしきい値」を **180** にして、元寸（1,122 × 1,402 px）の **.clip** で保存します。クリスタのオブジェクトツールで、左上の雲の下を弧状に走る髪の線を選んでみてください。右はこの線を右に1px動かして保存したファイルの合成プレビューです。元絵は非表示で、黒ベタや細部のラスター層は表示しています。
 
-| Same input / 同じ原稿・設定で比較 | v1.0.0 | Earlier build / 前の開発版 | Adaptive fit / 自動調整版 | Recovered fragments / 線片回収版 | Local correction / 局所補正版 | Brush correction / ブラシ補正版 | Faint strokes / 淡線回収版 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Editable strokes / 編集できる線 | 3,485 | 5,997 | 5,991 | 5,496 | 5,525 | 5,520 | 5,529 |
-| Control points / 制御点 | 16,534 | 49,396 | 48,430 | 48,672 | 48,692 | 48,700 | 48,777 |
-| Pen-layer ink transferred to strokes / ペン層でベクターに移せた画素の割合 | 53.1% | 76.2% | 76.1% | 77.1% | 77.8% | 77.8% | 77.8% |
-| Vector mask IoU / ベクターだけの描き戻しとペン層の重なり率 | 52.36% | 75.43% | 75.19% | 73.65% | 74.23% | 74.23% | 74.22% |
+| Same input / 同じ原稿・設定で比較 | v1.0.0 | Earlier build / 前の開発版 | Adaptive fit / 自動調整版 | Recovered fragments / 線片回収版 | Local correction / 局所補正版 | Brush correction / ブラシ補正版 | Faint strokes / 淡線回収版 | Adaptive correction / 適応補正版 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Editable strokes / 編集できる線 | 3,485 | 5,997 | 5,991 | 5,496 | 5,525 | 5,520 | 5,529 | 5,638 |
+| Control points / 制御点 | 16,534 | 49,396 | 48,430 | 48,672 | 48,692 | 48,700 | 48,777 | 52,276 |
+| Pen-layer ink transferred to strokes / ペン層でベクターに移せた画素の割合 | 53.1% | 76.2% | 76.1% | 77.1% | 77.8% | 77.8% | 77.8% | 77.9% |
+| Vector mask IoU / ベクターだけの描き戻しとペン層の重なり率 | 52.36% | 75.43% | 75.19% | 73.65% | 74.23% | 74.23% | 74.22% | 74.15% |
 
 These figures describe this illustration only. Both percentages use pen-layer pixels with alpha ≥ 64 out of 255. IoU divides the overlap by the union of the pen mask and the exporter's predicted stroke mask before brush rendering. The earlier build retained all 5,997 strokes after saving. Only the selected stroke’s 81 points moved. With adaptive fitting, all 5,991 strokes survived the same edit. Only the 79 points on the selected strand moved. We also tested fragment recovery. All 5,496 strokes survived, and only the same 79 points moved.
 
@@ -63,12 +63,12 @@ When layer separation puts a few pixels of a line in Hatching or Detail, the exp
 
 レイヤー分解で線の一部が「ハッチング」や「保留・細部」に分かれたときは、短い線片もペン線と合わせて判定します。RGBの最大値と最小値の差が4以内なら、わずかな色味があっても黒の濃淡で表すことがあります。層が重なる部分や、広い塗りから続く影の先端は元の層に残します。
 
-| CLIP STUDIO PAINT EX 4.1.4 · Full-size IoU / 原寸で元絵と重なる割合 | Adaptive fit / 自動調整版 | Recovered fragments / 線片回収版 | Local correction / 局所補正版 | Brush correction / ブラシ補正版 | Faint strokes / 淡線回収版 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Monochrome, vectors only / 白黒線画・ベクターのみ | 93.47% | 95.25% | 95.50% | 95.85% | 95.85% |
-| Detailed monochrome, vectors only / 細密原稿・ベクターのみ | 70.22% | 81.99% | 83.81% | 84.53% | 85.12% |
-| Pilot, vectors only / 飛行士・ベクターのみ | 44.02% | 46.24% | 46.64% | 46.76% | 46.77% |
-| Pilot after edit, composite / 飛行士・編集後の合成 | 95.74% | 95.46% | 95.37% | 95.54% | 95.53% |
+| CLIP STUDIO PAINT EX 4.1.4 · Full-size IoU / 原寸で元絵と重なる割合 | Adaptive fit / 自動調整版 | Recovered fragments / 線片回収版 | Local correction / 局所補正版 | Brush correction / ブラシ補正版 | Faint strokes / 淡線回収版 | Adaptive correction / 適応補正版 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Monochrome, vectors only / 白黒線画・ベクターのみ | 93.47% | 95.25% | 95.50% | 95.85% | 95.85% | 95.88% |
+| Detailed monochrome, vectors only / 細密原稿・ベクターのみ | 70.22% | 81.99% | 83.81% | 84.53% | 85.12% | 86.50% |
+| Pilot, vectors only / 飛行士・ベクターのみ | 44.02% | 46.24% | 46.64% | 46.76% | 46.77% | 46.86% |
+| Pilot after edit, composite / 飛行士・編集後の合成 | 95.74% | 95.46% | 95.37% | 95.54% | 95.53% | 95.59% |
 
 This comparison uses the entire source and the saved preview on white, counting pixels at luminance 180 or below. The pen-only metric above counts recovered marks outside the pen layer as excess. With fragment recovery, all three vector previews matched more of the source, while the edited pilot composite lost 0.28 percentage points.
 
@@ -82,9 +82,13 @@ We also tested brush correction. On white paper, the exporter checks faint conne
 
 ブラシ補正版でもクリスタの保存結果を確認しました。白い用紙の上で、薄いつなぎ目を原寸と半分の解像度で調べ、線の向きと曲がり方からつなぐ断片を選びます。ブラシで描いたときの濃さと下のラスター層を考慮し、中心と太さを1画素未満の単位で調整します。最初の表はブラシ補正前のマスク、次の表はクリスタで保存した描画結果の比較です。保存後も5,520本すべてが残り、選んだ髪の線の79点だけが移動しました。局所補正版に比べ、細密原稿でははみ出しが2,075画素減り、取りこぼしは448画素増えました。
 
-The right image is the saved preview after faint stroke recovery. The exporter looks for narrow, continuous marks across separated layers and checks the predicted brush footprint before moving pixels. On the detailed drawing there were 1,247 fewer missed pixels and 220 more excess pixels than with brush correction. On the pilot all 5,529 strokes survived the edit. Only the 79 points of the selected strand moved. The edited composite lost 0.007 percentage points of IoU.
+We also tested faint stroke recovery. The exporter looks for narrow, continuous marks across separated layers and checks the predicted brush footprint before moving pixels. On the detailed drawing there were 1,247 fewer missed pixels and 220 more excess pixels than with brush correction. On the pilot all 5,529 strokes survived the edit. Only the 79 points of the selected strand moved. The edited composite lost 0.007 percentage points of IoU.
 
-右は淡線回収版でクリスタに保存したプレビューです。複数の層に分かれた細い線をたどり、描き戻しの範囲を確かめてから画素を移します。ブラシ補正版と比べ、細密原稿では取りこぼしが1,247画素減り、はみ出しが220画素増えました。飛行士は保存後も5,529本の線が残り、選んだ髪の線の79点だけが動きました。編集後の合成では重なり率が0.007ポイント下がりました。
+淡線回収版でも保存結果を確認しました。複数の層に分かれた細い線をたどり、描き戻しの範囲を確かめてから画素を移します。ブラシ補正版と比べ、細密原稿では取りこぼしが1,247画素減り、はみ出しが220画素増えました。飛行士は保存後も5,529本の線が残り、選んだ髪の線の79点だけが動きました。編集後の合成では重なり率が0.007ポイント下がりました。
+
+The right image shows the adaptive correction build after saving in CLIP STUDIO PAINT. On white paper, it rechecks short marks across the separated layers and adds control points where the tone changes on a thin stroke. It compares small shifts, width and opacity adjustments against the unmodified profile. The detailed drawing had 2,060 fewer missed pixels and 499 fewer excess pixels than the faint stroke build. The edited pilot kept 5,638 strokes. Only the selected strand’s 86 points moved.
+
+右は適応補正版をクリスタで編集・保存した結果です。白い用紙の上で分解層に残った線片を調べ、薄い線の濃度が変わる場所に制御点を追加します。補正前の線と、位置・線幅・不透明度を少しずつ変えた候補を比べます。淡線回収版に比べて、細密原稿では取りこぼしが2,060画素、はみ出しが499画素減りました。飛行士は5,638本の線を保持し、選択した髪の線の86点だけが移動しました。
 
 ### macOS or Linux / macOS・Linuxの手動起動
 

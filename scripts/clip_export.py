@@ -13,7 +13,7 @@ from packaging.version import Version
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "vendor" / "clipvec")]
 from clip_strokes import FAINT_INK, fine_ridges, paint_path, split_ink
-from clip_refine import fit_profiles, reconnect
+from clip_refine import fit_profiles, optimize_profiles, reconnect
 from clipvec.document import ClipDocument
 from clipvec.vector import Point, Stroke
 
@@ -610,6 +610,146 @@ def recover_faint_runs(records, moved, residual, protected=None):
     return strokes
 
 
+def _soft_fragment(mask, levels, box):
+    """Fit a single continuous ridge, including weak shoulders and tips."""
+    vertical = mask.shape[0] > mask.shape[1]
+    if vertical:
+        mask, levels = mask.T, levels.T
+    data = np.where(mask, levels, 0)
+    peak = data.max(axis=0)
+    strong = peak >= 75
+    if (strong.sum() < 2 or not (strong[:-1] & strong[1:]).any()
+            or _periodic_dips(peak) or peak.max() > 196):
+        return None
+    # Weak tails are useful for orientation, but cap the extension at one pixel.
+    hits = np.flatnonzero(strong)
+    start = max(0, hits[0]-1)
+    end = min(len(peak), hits[-1]+2)
+    if end-start < 3 or np.any(peak[start:end] < 40):
+        return None
+    # Allow shallow fluctuations in one continuous ridge, never bridge
+    # a deep trough or a lone pair of isolated peaks.
+    if not np.all(strong[hits[0]:hits[-1]+1]) and (
+            len(hits) < 4 or peak[hits[0]:hits[-1]+1].min() < 61):
+        return None
+    cols = data[:, start:end]
+    count = np.count_nonzero(cols, axis=0)
+    if count.max() > 4 or (cols >= 75).sum(axis=0).max() > 3:
+        return None
+    # Reject discontinuities, double peaks and broad flat screen cells.
+    if (np.any(len(cols)-cols[::-1].astype(bool).argmax(0)-cols.astype(bool).argmax(0) != count)
+            or np.any(cols[1:-1] < np.minimum(cols[2:], cols[:-2]))
+            or (len(cols) > 1 and np.all(cols >= 75))):
+        return None
+    depth = peak[start:end]
+    center = np.average(np.arange(len(cols))[:, None]+np.zeros_like(cols), axis=0,
+                        weights=cols.astype(float)**3)+.5
+    if np.any(abs(np.diff(center)) > 1.12) or np.any(abs(np.diff(center, 2)) > 1.1):
+        return None
+    xy = np.column_stack((np.arange(start, end)+.5, center))
+    if vertical:
+        xy = xy[:, ::-1]
+    xy += [box[1].start, box[0].start]
+    width = np.count_nonzero(cols >= 75, axis=0)
+    radius = np.where(width > 1, .84, .5)
+    return np.column_stack((xy, radius, depth/255.))
+
+
+def recover_soft_fragments(records, moved, residual, protected):
+    """Recheck residuals at a lower cutoff without detaching screen cells."""
+    occupied = (records[0][1][:, :, 3] > 0).astype(np.uint16)
+    for layer, pixels in records[1:-2]:
+        occupied[_box(layer, pixels)] += pixels[:, :, 3] > 0
+    free = (occupied == 1) & ~protected & (moved == 0)
+    pen_support = residual >= 40
+    core = ndi.minimum_filter(pen_support, 5, mode="constant")
+    if core.any():
+        free &= ~ndi.binary_propagation(core, mask=pen_support, structure=np.ones((3, 3)))
+    available = np.where(free, residual, 0)
+    dots = np.zeros_like(free)
+    layers = []
+    for i, (layer, pixels) in enumerate(records[1:-2], 1):
+        if layer["hidden"] or layer.get("separation") not in ("Dots", "Detail", "Wash", "Hatching"):
+            continue
+        box = _box(layer, pixels)
+        take = free[box] & (pixels[:, :, 3] == 255)
+        if not take.any():
+            continue
+        gray = np.asarray(Image.fromarray(pixels).convert("L"))
+        take &= gray <= 215
+        take[take] = np.ptp(pixels[:, :, :3][take], axis=1) <= 4
+        if take.any():
+            available[box][take] = 255-gray[take]
+            if layer["separation"] == "Dots":
+                dots[box] |= take
+            layers.append((i, box))
+    del occupied, free
+    if not np.any(available >= 75):
+        return []
+    # Edge connectivity avoids forming a path out of corner-touching dots.
+    lab, n = ndi.label(available >= 40)
+    if n > 500000:
+        return []
+    size = np.bincount(lab.ravel(), minlength=n+1)
+    hits = np.bincount(lab[available >= 75], minlength=n+1)
+    keep = (size >= 3) & (size <= 100) & (hits >= 2)
+    keep[0] = False
+    if not keep.any() or keep.sum() > 25000 or size[keep].sum() > 300000:
+        return []
+    ids = np.cumsum(keep, dtype=np.int32)
+    ids[~keep] = 0
+    lab = ids[lab]
+    boxes = ndi.find_objects(lab)
+    repeated = repeated_marks(boxes)
+    adjacent = ndi.maximum_filter(moved, size=3, mode="constant") >= 64
+    # Do not split a fading tip into a separate selectable stroke.
+    near_tip = ndi.maximum_filter(adjacent, size=5, mode="constant")
+    taken = np.zeros_like(moved, bool)
+    lines = []
+    for i, box in enumerate(boxes, 1):
+        if i in repeated:
+            continue
+        mask = lab[box] == i
+        v = available[box]
+        if max(mask.shape) < 3 or (min(mask.shape) == 1 and np.ptp(v[mask]) < 12):
+            continue
+        # A short patch following an existing line is a fringe.
+        strong = mask & (v >= 75)
+        if (strong & (residual[box] > 0)).any() and (strong & (residual[box] == 0)).any():
+            continue
+        if (dots[box] & mask).any() and max(mask.shape) < 5 and (
+                max(mask.shape) < 4 or (dots[box] & mask).sum() == mask.sum()
+                or not np.any(mask & (v < 75))):
+            continue
+        if strong.sum() <= 2 and np.any(mask & near_tip[box]):
+            continue
+        if (np.count_nonzero(strong & adjacent[box]) > .55*strong.sum()
+                or (max(mask.shape) < 5 and np.ptp(v[mask]) < 20)):
+            continue
+        path = _soft_fragment(mask, v, box)
+        if path is None:
+            continue
+        region, paint = paint_path(path, moved.shape)
+        if np.any(paint & (lab[region] != i)):
+            continue
+        hit = paint & (available[region] >= 75)
+        if hit.sum() < .8*strong.sum():
+            continue
+        taken[region] |= paint
+        lines.append(path)
+    if lines:
+        moved[taken] = available[taken]
+        residual[taken] = 0
+        for i, box in layers:
+            layer, pixels = records[i]
+            remove = taken[box] & (pixels[:, :, 3] > 0)
+            if remove.any():
+                pixels = pixels.copy()
+                pixels[:, :, 3][remove] = 0
+                records[i] = layer, pixels
+    return lines
+
+
 def prepare_brush_lines(records):
     meta, ink = records[0]
     alpha, details = detail_ink(records)
@@ -639,17 +779,24 @@ def prepare_brush_lines(records):
     original_count = len(lines)
     if refine:
         lines.extend(recover_faint_runs(records, moved, residual, protected))
+        regular_count = len(lines)
+        lines.extend(recover_soft_fragments(records, moved, residual, protected))
     for line in lines:
         radii = brush_radii(line)
         line[:, 3] = brush_opacity(line, radii)
         line[:, 2] = radii
     if refine:
-        lines = fit_profiles(lines, moved, _underpaint(records, residual))
+        lower = _underpaint(records, residual)
+        lines = fit_profiles(lines, moved, lower)
         # These isolated runs retain their unclaimed antialiasing fringe.
         # Calibrated separately from the main strokes in the saved preview.
-        for line in lines[original_count:]:
+        for line in lines[original_count:regular_count]:
             line[:, 2] *= .7
             line[:, 3] *= .9
+        for line in lines[regular_count:]:
+            line[:, 2] *= .88
+            line[:, 3] = np.minimum(1., line[:, 3]*1.1)
+        lines[:original_count] = optimize_profiles(lines[:original_count], moved, lower)
     return lines, residual
 
 

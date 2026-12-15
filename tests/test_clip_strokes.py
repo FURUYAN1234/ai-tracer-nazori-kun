@@ -17,6 +17,60 @@ from skimage.draw import line
 
 
 class ClipStrokesTests(unittest.TestCase):
+    def test_soft_fragment_recovery_respects_ownership_and_screen_patterns(self):
+        import clip_export as ce
+        pen = np.zeros((70, 84, 4), np.uint8)
+        dots = np.zeros((54, 60, 4), np.uint8)
+        wash, hidden = dots.copy(), dots.copy()
+        for y in (3, 9, 15, 21):
+            wash[y, 4] = [202, 203, 202, 255]
+            dots[y, 5:8] = [164, 165, 164, 255]
+            wash[y, 8] = [201, 202, 201, 255]
+        dots[48, 7:9] = [138, 139, 138, 255]
+        wash[48, 6] = [202, 203, 202, 255]
+        hidden[9, 5, 3] = 128
+        dots[15, 6] = [156, 170, 140, 255]
+        dots[21, 5, 3] = 220
+        for y in (28, 32, 36):
+            dots[y, 5:9] = np.array([184, 151, 151, 183])[:, None]
+            dots[y, 5:9, 3] = 255
+        dots[43, 5:23:2] = [138, 139, 138, 255]
+        meta = dict(left=6, top=4, hidden=False, width=60, height=54)
+        records = [(dict(meta, separation="Ink"), pen), (dict(meta, separation="Dots"), dots),
+                   (dict(meta, separation="Wash"), wash),
+                   (dict(meta, separation="Base", hidden=True), hidden),
+                   ({"hidden": True}, pen), ({"hidden": False}, np.full_like(pen, 255))]
+        moved = np.zeros(pen.shape[:2], np.uint8)
+        strokes = ce.recover_soft_fragments(records, moved, moved.copy(), ce._shadow_support(records))
+        self.assertEqual(len(strokes), 1)
+        self.assertEqual(np.count_nonzero(moved), 5)
+        np.testing.assert_allclose(strokes[0][:, 1], 7.5)
+        for i, plane in [(1, dots), (2, wash), (3, hidden)]:
+            np.testing.assert_array_equal(plane[4:], records[i][1][4:])
+
+    def test_iterative_brush_search_and_local_density(self):
+        import clip_refine as cr
+        target = np.zeros((40, 100), np.uint8)
+        target[10, 2:98] = 178
+        target[25, 2:98] = 178
+        target[25, 33:51] = 94
+        target[26, 33:51] = 131
+        flat = np.array([[x+.5, 10.5, 1., .75] for x in range(5, 96, 5)])
+        curve = flat.copy()
+        curve[:, 1] += 15
+        lines = [flat, curve]
+        before = curve.copy()
+        results = [cr.optimize_profiles(lines, target, target*0, rounds=n) for n in (1, 3, 6)]
+        for straight, result in results:
+            self.assertEqual(len(straight), len(flat))
+            self.assertGreater(len(result), len(curve))
+            np.testing.assert_array_equal(result[[0, -1]], curve[[0, -1]])
+            self.assertTrue(np.all(np.diff(result[:, 0]) > 0))
+            self.assertTrue(np.all((result[:, 3] > 0) & (result[:, 3] <= 1)))
+            self.assertTrue(np.all(result[:, 2] >= .79))
+        self.assertGreater(np.max(abs(results[1][1]-results[0][1])), 0)
+        np.testing.assert_array_equal(curve, before)
+
     def test_faint_runs_between_layers_keep_parallel_strands_separate(self):
         import clip_export as ce
         ink = np.zeros((50, 70, 4), np.uint8)

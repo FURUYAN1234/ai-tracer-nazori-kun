@@ -107,6 +107,150 @@ def fit_profiles(lines, ink, lower):
         points[i, :3] += _profile_step(points[i], tangent, ink, lower)
     return [points[stop-len(line):stop] for line, stop in zip(lines, ends)]
 
+
+def _insert_samples(lines, ink):
+    """Spend extra knots on under-sampled transitions, never uniform spans."""
+    counts = np.array([len(s) for s in lines])
+    ends = np.cumsum(counts)
+    p = np.concatenate(lines)
+    delta = np.diff(p[:, :2], axis=0)
+    length = np.linalg.norm(delta, axis=1)
+    valid = (length >= 1.85) & (length <= 12)
+    valid[ends[:-1]-1] = False
+    # Guard both sides of a corner. Subdivision on its chord would
+    # change the incoming and outgoing tangents of the original spline.
+    aligned = (delta[1:]*delta[:-1]).sum(1) >= .93*length[1:]*length[:-1]
+    valid[1:] &= aligned
+    valid[:-1] &= aligned
+    valid[np.r_[0, ends[:-1]]] = False
+    valid[ends-2] = False
+    valid &= (p[:-1, 2] <= 3.) & (p[1:, 2] <= 3.) & (p[:-1, 3] >= .31)
+    idx = np.flatnonzero(valid)
+    if not len(idx):
+        return p, ends
+    # Subdivide at pixel spacing. Only insert points where the source
+    # or the shape changes along the chord.
+    parts = np.ceil(length[idx]/1.24).astype(int)
+    if parts.sum() > 450000:
+        return p, ends
+    j = np.repeat(idx, parts-1)
+    starts = np.cumsum(parts-1)-(parts-1)
+    frac = (np.arange(len(j))+1-np.repeat(starts, parts-1))/np.repeat(parts, parts-1)
+    sample = p[j]+frac[:, None]*(p[j+1]-p[j])
+    normal = delta[j, ::-1]*[-1., 1.]/length[j, None]
+    def section(xy):
+        xy = xy[:, None, :]+normal[:, None, :]*np.arange(-3, 4)[None, :, None]
+        x, y = np.floor(xy).astype(int).T
+        return ink[y.clip(0, len(ink)-1), x.clip(0, ink.shape[1]-1)].T
+    values = section(sample[:, :2])
+    left = section(p[j, :2])
+    right = section(p[j+1, :2])
+    variation = np.maximum(abs(values.astype(int)-left), abs(values.astype(int)-right))
+    # A change caused only by crossing a pixel boundary on a dark,
+    # uniform edge does not justify another control point.
+    change = np.maximum(abs(values[:, 3].astype(int)-left[:, 3]),
+                        abs(values[:, 3].astype(int)-right[:, 3]))
+    keep = ((values[:, 3] >= 55) & (variation.max(1) >= 32) & (sample[:, 3] < .9)
+            & ((change >= 22) | (abs(p[j, 3]-p[j+1, 3]) >= .12))
+            & (np.count_nonzero(values >= 55, axis=1) <= 5))
+    j = j[keep]
+    if not len(j):
+        return p, ends
+    pos = j+1+np.arange(len(j))
+    result = np.empty((len(p)+len(pos), 4))
+    inserted = np.zeros(len(result), bool)
+    inserted[pos] = True
+    result[inserted] = sample[keep]
+    result[~inserted] = p
+    return result, ends+np.searchsorted(j, ends)
+
+
+def _optimize_sections(points, tangent, ink, lower, rounds):
+    """Bounded search over center, radius and brush opacity on measured profiles."""
+    length = np.linalg.norm(tangent, axis=1)
+    unit = tangent[:, ::-1]*[-1., 1.]/np.maximum(length[:, None], 1.e-6)
+    axis = np.argmax(abs(unit), axis=1)
+    x, y, radius, opacity = points.T
+    span = np.arange(-4, 5)
+    xx = np.floor(x).astype(int)[:, None]+(1-axis[:, None])*span
+    yy = np.floor(y).astype(int)[:, None]+axis[:, None]*span
+    h, w = ink.shape
+    valid = (xx.min(1) >= 0) & (xx.max(1) < w) & (yy.min(1) >= 0) & (yy.max(1) < h)
+    xx, yy = xx.clip(0, w-1), yy.clip(0, h-1)
+    dist = (xx+.5-x[:, None])*unit[:, 0:1]+(yy+.5-y[:, None])*unit[:, 1:2]
+    target = ink[yy, xx]/255.
+    under = lower[yy, xx]/255.
+    active = target >= .15
+    valid &= active[:, 4] & ~active[:, 0] & ~active[:, -1]
+    valid &= (active[:, 1:] != active[:, :-1]).sum(1) == 2
+    valid &= (target.max(1) >= .295) & (length > .9)
+    result = np.zeros_like(points)
+    if not valid.any():
+        return result
+    dist, target, under = dist[valid], target[valid], under[valid]
+    radius, opacity = radius[valid], opacity[valid]
+    composite = under+(1-under)*target
+    def band(v):
+        return np.clip((v-.292)*10., -.5, .5)
+    ref = band(target)
+    full = band(composite)
+    def score(adjustment):
+        shift, dr, gain = adjustment.T
+        depth = brush_depth((radius+dr)[:, None], (opacity+gain)[:, None],
+                            abs(dist-shift[:, None]))
+        rendered = under+(1-under)*depth
+        # Balance threshold crossings with continuous error and double
+        # exposure. Moving a point costs more than a small change of tone.
+        error = abs(rendered-composite)+.52*abs(band(rendered)-full)
+        error += .46*abs(band(depth)-ref)+.25*abs(depth-target)
+        error += .65*np.maximum(rendered-composite, 0)*np.minimum(under*5, 1.)
+        return error.sum(1)+abs(shift)*.28+abs(dr)*.26+abs(gain)*.34
+    best = np.zeros((len(radius), 3))
+    cost = score(best)
+    for iteration in range(rounds):
+        center = best.copy()
+        scale = .5**iteration
+        for delta in ((.15,0,0),(-.15,0,0),(0,.1,0),(0,-.1,0),
+                      (0,0,.085),(0,0,-.085),(0,-.1,.085),(0,.1,-.085)):
+            cand = center+np.multiply(delta, scale)
+            r, o = radius+cand[:, 1], opacity+cand[:, 2]
+            accept = (r >= .79) & (r <= 3.) & (o <= 1.) & (o >= .25)
+            value = score(cand)
+            take = accept & (value+.008*scale < cost)
+            best[take], cost[take] = cand[take], value[take]
+    # A spline affects neighbouring cross-sections too. Limit the step
+    # of a single knot when the local model favours a different brush.
+    result[valid] = np.column_stack((best[:, :1]*unit[valid], best[:, 1:]))*.35
+    return result
+
+
+def optimize_profiles(lines, ink, lower, rounds=3):
+    if not lines or rounds <= 0:
+        return lines
+    points, ends = _insert_samples(lines, ink)
+    v = np.diff(points[:, :2], axis=0)
+    length = np.linalg.norm(v, axis=1)
+    ok = np.zeros(len(points), bool)
+    ok[1:-1] = (v[:-1]*v[1:]).sum(1) > .78*length[:-1]*length[1:]
+    ok[ends-1] = False
+    ok[ends[:-1]] = False
+    ok &= (points[:, 2] <= 2.8) & (points[:, 3] >= .29) & (points[:, 3] < .9)
+    use = np.flatnonzero(ok)
+    result = points.copy()
+    for start in range(0, len(use), 4096):
+        i = use[start:start+4096]
+        tangent = points[i+1, :2]-points[i-1, :2]
+        result[i] += _optimize_sections(points[i], tangent, ink, lower, rounds)
+    # The measured brush expands midtones on thin, shaded runs. Fade
+    # this correction out on both light pencil and opaque ink.
+    weight = np.interp(points[:, 3], [.30, .46, .82, .9], [0., 1., 1., 0.])
+    weight *= np.clip(3.-points[:, 2], 0., 1.)
+    weight[ends-1] = 0.
+    weight[np.r_[0, ends[:-1]]] = 0.
+    result[:, 2] *= 1.-.03*weight
+    return [result[i:j] for i, j in zip(np.r_[0, ends[:-1]], ends)]
+
+
 def _endpoint(line):
     """Outward tangent, change in direction and local bend over two chords."""
     if line[0, 2] > 1.35 or np.linalg.norm(line[0, :2]-line[-1, :2]) < 2.5:
