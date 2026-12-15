@@ -2,6 +2,14 @@
 
 December 11, 2026 · FURU
 
+## Development addendum · December 15, 2026 · Recovering strokes for CLIP STUDIO PAINT
+
+After thinning the ink, the exporter scans across each stroke to the first background pixel on each side. It projects the span onto the local normal and uses the midpoint and half-width to refine the stroke. Where a junction obscures one edge, the distance transform provides a fallback. The exporter rasterizes candidate curves to check spill and compensates for how the CLIP STUDIO PAINT brush renders different widths. Solid fills and regions with weak evidence for a stroke remain on raster layers.
+
+The original illustration *The pilot and the clockwork swallow* in the README measures 1,122 × 1,402 pixels. We separated it at threshold 180 and supplied the same pen layer to v1.0.0 and the development build. The mask contained 245,368 pixels with alpha ≥ 64. Predicted vector strokes covered 130,346 of these pixels in v1.0.0 and 187,092 in the development build. Spill fell from 3,568 to 2,665 pixels. The new intersection over union is 187,092 ÷ (245,368 + 2,665) ≈ 75.43%, up from 52.36%. This measures stroke geometry before brush rendering. The saved composite also contains raster layers.
+
+The control point count rose from 16,534 to 49,396. We moved a single strand of hair one pixel to the right in CLIP STUDIO PAINT EX 4.1.4, saved the file and compared the coordinates of all 5,997 strokes. Only the 81 points on the selected stroke moved. Results and editing workload depend on line density, resolution and solid fills.
+
 ## v1.0.0 · Separate source layers
 
 Open the original in **Image library**, then enable **Separate source layers**. You can start before tracing. This mode uses the source and reading threshold. Turn it off to export your pen and palette edits.

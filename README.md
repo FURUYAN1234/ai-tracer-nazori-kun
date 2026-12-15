@@ -32,6 +32,26 @@ Launch the Windows app from `start_nazori.bat`, trace an illustration, and selec
 
 In CLIP STUDIO PAINT, select **ペン線（ベクター）** and use the Object tool to move a fitted stroke or the Line Width tool to adjust it. Separate raster layers hold the remaining black areas, the color fills, the hidden original and the paper. If an original-size export exceeds the processing limits, switch to **Preview size**. The local service keeps the artwork on your computer. / クリスタで **ペン線（ベクター）** を選び、オブジェクトツールで線を動かしたり、線幅修正で太さを変えたりできます。残りの線とベタ、色別の塗り、非表示の元絵、用紙は別レイヤーです。元寸が処理の上限を超えるときは **プレビュー寸法** を選びます。原稿は端末内で処理します。
 
+#### The pilot and the clockwork swallow / 飛行士と機械仕掛けのツバメ（開発版）
+
+| Original illustration / 検証用に生成したオリジナル原稿 | Saved in CLIP STUDIO PAINT EX 4.1.4 / クリスタで編集・保存した結果 |
+| --- | --- |
+| ![Pilot looking up at a clockwork swallow / 機械仕掛けのツバメを見上げる飛行士](docs/assets/pilot-swallow-source.png) | ![Saved composite with one strand of hair moved / 髪の線を1本動かして保存した合成プレビュー](docs/assets/pilot-swallow-clip.png) |
+
+To try this with the development build on Windows, open the left image in **Image library**, turn on **Separate source layers**, set the threshold to **180** and export a full-size **.clip** (1,122 × 1,402). In the Object tool, select the arc of hair below the cloud at the upper left. The right image is the composite preview embedded by CLIP STUDIO PAINT after moving that stroke one pixel to the right. The original layer is hidden. The black fills and remaining raster detail are visible.
+
+Windows開発版で左の画像を「画像一覧」から開き、「元絵をレイヤー分解」をオンにします。「濃さのしきい値」を **180** にして、元寸（1,122 × 1,402 px）の **.clip** で保存します。クリスタのオブジェクトツールで、左上の雲の下を弧状に走る髪の線を選んでみてください。右はこの線を右に1px動かして保存したファイルの合成プレビューです。元絵は非表示で、黒ベタや細部のラスター層は表示しています。
+
+| Same input / 同じ原稿・設定で比較 | v1.0.0 | Development build / 開発版 |
+| --- | ---: | ---: |
+| Editable strokes / 編集できる線 | 3,485 | 5,997 |
+| Pen-layer ink transferred to strokes / ペン層でベクターに移せた画素の割合 | 53.1% | 76.2% |
+| Vector mask IoU / ベクターだけの描き戻しとペン層の重なり率 | 52.36% | 75.43% |
+
+These figures describe this illustration only. Both measures use pen-layer pixels with alpha ≥ 64 out of 255. IoU divides the overlap by the union of the pen mask and the exporter's predicted stroke mask before brush rendering. The saved file retained all 5,997 strokes. Only the selected stroke's 81 points moved.
+
+この原稿1枚の実測値です。分解したペン層で不透明度が64以上（0〜255）の画素を対象にしました。重なり率はクリスタのブラシ描画前に、ペン層とベクター線の予測範囲が重なる面積を両者の和集合の面積で割った値です。保存後も5,997本すべてが残り、選んだ1本の制御点81個だけが移動しました。
+
 ### macOS or Linux / macOS・Linuxの手動起動
 
 With Node.js 22.15 or later and Python 3, run these commands from the extracted folder, then open `http://127.0.0.1:8000/`. / Node.js 22.15以降とPython 3を用意します。展開したフォルダーで以下を順に実行し、 `http://127.0.0.1:8000/` を開きます。
@@ -270,7 +290,15 @@ S_{ij}=\mathbf t_i\cdot\mathbf t_j+0.2\Delta_{ij}.
 
 For the general junction rule (after the four-way test in §9), candidates must have $\mathbf t_i\cdot\mathbf t_j<-0.45$ and $\Delta_{ij}<0.55$. Smaller $S_{ij}$ favors opposite directions and similar widths. If another candidate shares a branch and its score is within $0.10$, the pair stays separate. / 第9節の4分岐判定で決まらなかった場合などに使う一般判定では、内積が $-0.45$ 未満で、半径の相対差が $0.55$ 未満の組を候補にします。$S_{ij}$ が小さいほど、左右の向きがなめらかにつながり、太さも近い組です。同じ枝を使う別の候補との点差が $0.10$ 未満なら、その組はつなぎません。
 
+**v1.0.0 baseline / v1.0.0の処理**
+
 The exporter simplifies the $(x,y,r)$ samples together, tracking position and radius errors on scales of 0.55 and 0.45 pixels. It previews the resulting spline, interpolates its width, and checks the area $P$ it would paint. After one local radius adjustment for excessive spill, the fit may paint at most $\max(3,0.18|P|)$ pixels where the original alpha is under 32. A candidate must also own at least half of its proposed area in the remaining ink. / 位置と半径を一緒に整理し、位置0.55pxと半径0.45pxを誤差の目安に制御点を残します。その点から曲線と線幅を再構成し、描き戻す領域 $P$ を調べます。はみ出しが多ければ局所的に半径を縮めて一度再検査します。元の不透明度が32未満の場所に重なる画素が $\max(3,0.18|P|)$ を超えたり、候補領域の半分を残りのインクから割り当てられなかったりする線は、ラスターに残します。
+
+**Development build / 開発版の変更**
+
+The exporter follows both edges across the local stroke direction and uses their midpoint to refine the centerline. It fits position and radius at 0.20 and 0.24 px. When a second fit at 0.44 and 0.42 px saves more than 15% of the points, the exporter compares the painted masks and keeps the simpler curve only within a limited score loss. It also checks short marks for independent ink support and adjusts brush radius by line width for CLIP STUDIO PAINT.
+
+線の進行方向と直交する向きに左右の縁を探し、中点を使って中心線の位置を補正します。位置0.20px、半径0.24pxを目安に制御点を残し、位置0.44px、半径0.42pxの候補で点数が15％を超えて減る場合は、両方の曲線を描き戻して比較します。再現度の低下が許容範囲に収まるときだけ点の少ない曲線を採用します。短い線には他の線が使っていないインクが十分にあるかを確認し、クリスタに渡すブラシの半径は線の太さに応じて補正します。
 
 The .clip records the accepted strokes with their widths and per-point opacity. Other ink stays on a separate raster layer, with palette colors, the hidden original and the paper on their own layers. The client sends the export data to the loopback server on the same computer. / 採用した線は中心線・太さ・制御点ごとの濃さをクリスタのベクター線にします。残りの線とベタ、色別の塗り、非表示の元絵、用紙は別レイヤーに入れます。書き出しデータは同じPC内のローカルサーバーに渡します。 [Stroke analysis / 線の解析](scripts/clip_strokes.py) · [CLIP writer / CLIP書き出し](scripts/clip_export.py)
 

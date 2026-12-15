@@ -64,8 +64,10 @@ def write_clip(source, destination):
     brush = document.default_brush_id()
     strokes = []
     for line in lines:
-        # The weak antialiasing setting erodes the visible edge slightly.
-        radii = line[:, 2] + 0.45
+        # The weak AA brush loses more coverage on hairlines. Interpolate
+        # radial compensation measured on 1–12 px strokes saved by CSP.
+        radii = line[:, 2] + np.interp(line[:, 2], [.5, 1, 1.5, 2, 3.5, 6],
+                                       [.59, .63, .57, .55, .51, .46])
         radius = float(max(radii))
         points = [Point(float(x), float(y), width=float(r / radius), opacity=float(opacity))
                   for (x, y, _, opacity), r in zip(line, radii)]
