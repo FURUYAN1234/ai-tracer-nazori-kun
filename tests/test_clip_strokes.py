@@ -17,6 +17,117 @@ from skimage.draw import line
 
 
 class ClipStrokesTests(unittest.TestCase):
+    def test_joint_fit_keeps_caps_and_responds_to_shared_ink(self):
+        import clip_refine as cr
+        ink = np.zeros((26, 68), np.uint8)
+        ink[9, 5:62] = 170
+        ink[10, 5:62] = 52
+        blank = np.zeros_like(ink)
+        line = np.array([[x+.5, 10.17, 1.05, .7] for x in range(5, 62, 4)])
+        saved = line.copy()
+        one, = cr.balance_strokes([line], ink, blank, blank)
+        first, second = cr.balance_strokes([line, line.copy()], ink, blank, blank)
+        np.testing.assert_array_equal(line, saved)
+        np.testing.assert_array_equal(first[[0, -1]], saved[[0, -1]])
+        np.testing.assert_allclose(first, second)
+        self.assertLess(one[2:-2, 1].mean(), 10.17)
+        self.assertLess(first[:, 3].mean(), one[:, 3].mean())
+        self.assertTrue((abs(first-saved) <= [.241, .241, .146, .106]).all())
+
+    def test_joint_fit_limits_work_and_keeps_faint_pencil(self):
+        import clip_refine as cr
+        img = np.zeros((24, 24), np.uint8)
+        line = np.array([[.5, 4., .8, .18], [8., 4., .8, .2], [19., 5., .8, .2]])
+        result, = cr.balance_strokes([line], img, img, img)
+        np.testing.assert_array_equal(result, line)
+        far = line.copy()
+        far[1, 0] = 300000.
+        self.assertIsNone(cr._brush_contacts(far, np.array([3]), img.shape))
+        outside = line.copy()
+        outside[:, :2] += 100.
+        self.assertIsNone(cr._brush_contacts(outside, np.array([3]), img.shape))
+
+    def test_joint_fit_preserves_a_uniform_pencil_near_the_cutoff(self):
+        import clip_refine as cr
+        ink = np.zeros((40, 135), np.uint8)
+        lines = []
+        for y, depth, amplitude in [(9, 76, 0), (27, 83, 4)]:
+            x = np.arange(5, 130)
+            rows = y+np.rint(amplitude*np.sin(x/12.)).astype(int)
+            ink[rows, x] = depth
+            lines.append(np.column_stack((x+.5, rows+.5, x*0+.99, x*0+.34))[::4])
+        blank = np.zeros_like(ink)
+        fitted = cr.balance_strokes(lines, ink, blank, blank)
+        for before, after in zip(lines, fitted):
+            np.testing.assert_array_equal(before, after)
+
+    def test_broad_crossings_and_retained_wash_do_not_widen_a_hairline(self):
+        import clip_refine as cr
+        ink = np.zeros((26, 68), np.uint8)
+        ink[9, 4:62] = 130
+        ink[:, 29:36] = 255
+        wash = np.zeros_like(ink)
+        wash[10, 4:62] = 100
+        line = np.array([[x+.5, 9.5, 1., .8] for x in range(4, 62, 4)])
+        wide = np.array([[32., 0., 4., 1.], [32., 25., 4., 1.]])
+        fitted, fixed = cr.balance_strokes([line, wide], ink, wash, wash)
+        np.testing.assert_array_equal(fixed, wide)
+        np.testing.assert_array_equal(fitted[7], line[7])
+        self.assertLessEqual(fitted[:, 2].max(), 1.)
+
+    def test_graded_ridge_across_layers_transfers_only_once(self):
+        import clip_export as ce
+        pen = np.zeros((40, 40, 4), np.uint8)
+        fragment = np.zeros((30, 28, 4), np.uint8)
+        lower = fragment.copy()
+        levels = [59, 88, 119, 148, 172, 155, 99, 78, 60]
+        for i, v in enumerate(levels):
+            (fragment if i < 5 else lower)[3+i, 6+i] = [255-v]*3+[255]
+        meta = dict(left=4, top=2, hidden=False)
+        rec = [(dict(meta, separation="Ink"), pen), (dict(meta, separation="Detail"), fragment),
+               (dict(meta, separation="Wash"), lower), ({"hidden": True}, pen),
+               ({"hidden": False}, np.full_like(pen, 255))]
+        moved = np.zeros(pen.shape[:2], np.uint8)
+        residual = moved.copy()
+        protected = ce._shadow_support(rec)
+        strokes, fringe = ce.residual_ridges(rec, residual, moved, protected)
+        self.assertEqual(len(strokes), 1)
+        np.testing.assert_array_equal(moved[moved > 0], levels)
+        self.assertFalse(fringe.any())
+        self.assertFalse(rec[1][1][:, :, 3].any() or rec[2][1][:, :, 3].any())
+        self.assertEqual(len(ce.residual_ridges(rec, residual, moved, protected)[0]), 0)
+        # The same corner-touching sequence on a screen layer is ambiguous.
+        rec[1] = dict(meta, separation="Dots"), fragment
+        rec[2] = dict(meta, separation="Dots"), lower
+        moved.fill(0)
+        self.assertEqual(len(ce.residual_ridges(rec, residual, moved, protected)[0]), 0)
+        self.assertFalse(moved.any())
+
+    def test_ridge_rejects_repetition_hidden_overlap_and_colored_edges(self):
+        import clip_export as ce
+        pen = np.zeros((84, 84, 4), np.uint8)
+        raster, hidden = pen.copy(), pen.copy()
+        for i in range(3):
+            for j, v in enumerate([80, 91, 119, 135, 107, 90]):
+                raster[8+i*10+j, 6+i*10+j] = [255-v]*3+[255]
+        for y in [46, 56, 66, 76]:
+            raster[y, 12:18] = np.array([171, 138, 116, 104, 129, 153])[:, None]
+            raster[y, 12:18, 3] = 255
+        hidden[46, 15, 3] = 255
+        raster[56, 15, 1] = 200
+        raster[66, 15, 3] = 120
+        meta = dict(left=0, top=0, hidden=False)
+        rec = [(dict(meta, separation="Ink"), pen), (dict(meta, separation="Detail"), raster),
+               (dict(meta, separation="Base", hidden=True), hidden),
+               ({"hidden": True}, pen), ({"hidden": False}, np.full_like(pen, 255))]
+        moved = np.zeros(pen.shape[:2], np.uint8)
+        protected = ce._shadow_support(rec)
+        protected[76, 15] = True
+        lines, _ = ce.residual_ridges(rec, moved.copy(), moved, protected)
+        self.assertEqual(len(lines), 0)
+        self.assertFalse(moved.any())
+        np.testing.assert_array_equal(rec[1][1], raster)
+
     def test_soft_fragment_recovery_respects_ownership_and_screen_patterns(self):
         import clip_export as ce
         pen = np.zeros((70, 84, 4), np.uint8)

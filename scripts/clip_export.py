@@ -13,7 +13,8 @@ from packaging.version import Version
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "vendor" / "clipvec")]
 from clip_strokes import FAINT_INK, fine_ridges, paint_path, split_ink
-from clip_refine import fit_profiles, optimize_profiles, reconnect
+import clip_strokes
+from clip_refine import balance_strokes, fit_profiles, optimize_profiles, reconnect
 from clipvec.document import ClipDocument
 from clipvec.vector import Point, Stroke
 
@@ -750,6 +751,189 @@ def recover_soft_fragments(records, moved, residual, protected):
     return lines
 
 
+def _residual_plane(records, residual, moved, protected):
+    """Find singly owned neutral ink on white. Never read the hidden original."""
+    occupied = (records[0][1][:, :, 3] > 0).astype(np.uint16)
+    for layer, pixels in records[1:-2]:
+        occupied[_box(layer, pixels)] += pixels[:, :, 3] > 0
+    free = (occupied == 1) & (moved == 0) & ~protected
+    plane = np.where(free, residual, 0)
+    dots = np.zeros_like(free)
+    layers = []
+    for index, (layer, pixels) in enumerate(records[1:-2], 1):
+        if layer["hidden"] or layer.get("separation") not in ("Dots", "Detail", "Wash", "Hatching"):
+            continue
+        box = _box(layer, pixels)
+        ok = free[box] & (pixels[:, :, 3] == 255)
+        if not ok.any():
+            continue
+        gray = np.asarray(Image.fromarray(pixels).convert("L"))
+        ok &= gray <= 225
+        ok[ok] = np.ptp(pixels[:, :, :3][ok], axis=1) <= 4
+        plane[box][ok] = 255-gray[ok]
+        if layer["separation"] == "Dots":
+            dots[box] |= ok
+        layers.append((index, box))
+    support = plane >= 38
+    core = ndi.minimum_filter(support, size=5, mode="constant")
+    if core.any():
+        plane[ndi.binary_propagation(core, mask=support, structure=np.ones((3, 3)))] = 0
+    return plane, layers, dots
+
+
+def _ridge_section(yx, plane, labels):
+    # Compare the two flanks of a ridge along the dominant normal axis.
+    # Using the local tangent also covers steep, diagonal and curved cuts.
+    xy = yx[:, ::-1].astype(float)+.5
+    tangent = np.gradient(xy, axis=0)
+    tangent[1:-1] += xy[2:]-xy[:-2]
+    tangent = ndi.uniform_filter1d(tangent, 3, axis=0, mode="nearest")
+    norm = np.linalg.norm(tangent, axis=1)
+    if norm.min() < .4:
+        return None
+    normal = tangent[:, ::-1]*[-1, 1]/norm[:, None]
+    axis = np.argmax(abs(normal), axis=1)
+    dx = (1-axis)[:, None]*np.arange(-1, 2)
+    dy = axis[:, None]*np.arange(-1, 2)
+    section = yx[:, 0:1]+dy, yx[:, 1:2]+dx
+    profile = plane[section].astype(float)
+    profile[labels[section] != labels[tuple(yx[0])]] = 0.
+    # Do not pull the center toward another mark across a local trough.
+    if np.any(profile[:, 1]+15 < np.minimum(profile[:, 0], profile[:, 2])):
+        return None
+    peak = profile.max(1)
+    strong = peak >= 75
+    if (strong.sum() < 2 or strong.mean() < .32 or peak.max() > 205
+            or _periodic_dips(peak) or np.any(abs(np.diff(peak)) > 95)):
+        return None
+    weights = profile**2
+    offset = (weights[:, 2]-weights[:, 0])/np.maximum(1., weights.sum(1))
+    offset = offset.clip(-.68, .68)
+    xy[np.arange(len(xy)), axis] += offset
+    width = (profile >= 75).sum(1)*abs(normal[np.arange(len(xy)), axis])
+    radius = np.interp(width, [0., 1., 2., 3.], [.72, .85, 1.24, 1.6])
+    tone = np.minimum(1., peak/255.*1.17)
+    return np.column_stack((xy, radius, tone))
+
+
+def _screen_cells(boxes):
+    """Protect three equally spaced cells, also along a slanted screen."""
+    excluded = repeated_marks(boxes)
+    cells = {}
+    for j, (y, x) in enumerate(boxes, 1):
+        h, w = y.stop-y.start, x.stop-x.start
+        if max(h, w) <= 24:
+            cells.setdefault((h, w), {})[y.start, x.start] = j
+    for group in cells.values():
+        if len(group) < 3:
+            continue
+        buckets = {}
+        for (y, x), j in group.items():
+            buckets.setdefault((y//24, x//24), []).append((y, x, j))
+        for (y, x), j in group.items():
+            for row in (y//24-1, y//24):
+                for col in range(x//24-1, x//24+2):
+                    for a, b, i in buckets.get((row, col), ()):
+                        if (a, b) >= (y, x) or max(y-a, abs(x-b)) > 24:
+                            continue
+                        k = group.get((2*y-a, 2*x-b))
+                        if k is not None:
+                            excluded.update((i, j, k))
+    return excluded
+
+
+def residual_ridges(records, residual, moved, protected, lower=None):
+    """Recover anti-aliased strokes crossing layer boundaries at several contrasts."""
+    plane, layers, dots = _residual_plane(records, residual, moved, protected)
+    claimed = np.zeros_like(plane, bool)
+    lines = []
+    near = ndi.maximum_filter(moved, 3, mode="constant") >= 64
+    for cut in (48, 36, 68):
+        mask = (plane >= cut) & ~claimed
+        if not mask.any() or np.count_nonzero(mask) > 450000:
+            continue
+        # Corner contact alone is not evidence that screen dots form a stroke.
+        if np.any(mask & dots):
+            adjacent = ndi.binary_dilation(mask, structure=np.array(
+                [[0, 1, 0], [1, 0, 1], [0, 1, 0]], dtype=bool))
+            mask[dots & ~adjacent] = False
+        # Use a lower contour for connectivity, then a higher contour to
+        # separate local ridges that meet only through a pale background.
+        labels, n = ndi.label(mask, structure=np.ones((3, 3)))
+        size = np.bincount(labels.ravel(), minlength=n+1)
+        hits = np.bincount(labels[(plane >= 75) & ~near], minlength=n+1)
+        keep = (size >= 5) & (size <= 260) & (hits >= 2)
+        keep[0] = False
+        if not keep.any() or keep.sum() > 22000 or size[keep].sum() > 220000:
+            continue
+        # Reject repeated, identical cells using their full footprint.
+        ids = np.cumsum(keep, dtype=np.int32)
+        ids[~keep] = 0
+        labels = ids[labels]
+        boxes = ndi.find_objects(labels)
+        excluded = _screen_cells(boxes)
+        for j, box in enumerate(boxes, 1):
+            if j in excluded:
+                continue
+            region = labels[box] == j
+            values = plane[box][region]
+            if (np.unique(values).size < 5 or values.max() > 205
+                    or min(region.shape) > 1 and region.all()
+                    or max(region.shape) < 4 or np.ptp(values) < 24):
+                excluded.add(j)
+        allowed = np.ones(len(boxes)+1, bool)
+        allowed[0] = False
+        allowed[list(excluded)] = False
+        if not allowed.any():
+            continue
+        active = allowed[labels]
+        bounds = ndi.find_objects(active, max_label=1)[0]
+        skeleton = np.zeros_like(active)
+        skeleton[bounds] = clip_strokes.skeletonize(np.ascontiguousarray(active[bounds]))
+        skeleton[[0, -1], :] = False
+        skeleton[:, [0, -1]] = False
+        graph = clip_strokes.skeleton_graph(skeleton)
+        continuation = clip_strokes.pair_edges(graph, np.broadcast_to(np.uint8(1), plane.shape))
+        for path in clip_strokes.trace_paths(graph, continuation):
+            if len(path) < 3:
+                continue
+            yx = np.asarray(path)
+            y, x = yx.T
+            if near[y, x].mean() > .45 or claimed[y, x].any():
+                continue
+            stroke = _ridge_section(yx, plane, labels)
+            if stroke is None:
+                continue
+            footprint = stroke.copy()
+            footprint[:, 2] = np.maximum(.52, footprint[:, 2]-.37)
+            area, paint = paint_path(footprint, plane.shape)
+            owned = (labels[area] == labels[y[0], x[0]]) & ~claimed[area]
+            outside = paint & ~owned
+            if (np.any(outside & ((plane[area] < 30) | claimed[area] | (labels[area] > 0)))
+                    or outside.sum() > paint.sum()*.18):
+                continue
+            take = paint & owned
+            if np.count_nonzero(take & (plane[area] >= 75) & ~near[area]) < 2:
+                continue
+            claimed[area] |= take
+            moved[area][take] = plane[area][take]
+            plane[area][take] = 0
+            lines.append(stroke)
+    if lines:
+        residual[claimed] = 0
+        if lower is not None:
+            # Only singleton owners over white paper were eligible.
+            lower[claimed] = 0
+        for index, box in layers:
+            layer, pixels = records[index]
+            take = claimed[box] & (pixels[:, :, 3] > 0)
+            if take.any():
+                pixels = pixels.copy()
+                pixels[:, :, 3][take] = 0
+                records[index] = layer, pixels
+    return lines, plane
+
+
 def prepare_brush_lines(records):
     meta, ink = records[0]
     alpha, details = detail_ink(records)
@@ -797,6 +981,9 @@ def prepare_brush_lines(records):
             line[:, 2] *= .88
             line[:, 3] = np.minimum(1., line[:, 3]*1.1)
         lines[:original_count] = optimize_profiles(lines[:original_count], moved, lower)
+        extra, fringe = residual_ridges(records, residual, moved, protected, lower)
+        lines.extend(extra)
+        lines = balance_strokes(lines, moved, lower, fringe)
     return lines, residual
 
 

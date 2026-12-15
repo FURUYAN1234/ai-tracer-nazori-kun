@@ -251,6 +251,191 @@ def optimize_profiles(lines, ink, lower, rounds=3):
     return [result[i:j] for i, j in zip(np.r_[0, ends[:-1]], ends)]
 
 
+def _brush_contacts(points, ends, shape):
+    """Return the closest spline sample per stroke and pixel, including caps."""
+    h, w = shape
+    xy = points[:, :2]
+    starts = np.r_[0, ends[:-1]]
+    delta = np.diff(xy, axis=0)
+    delta[ends[:-1]-1] = 0
+    tangent = np.empty_like(xy)
+    tangent[1:-1] = (delta[1:]+delta[:-1])*.5
+    tangent[starts], tangent[ends-1] = delta[starts], delta[ends-2]
+    length = np.linalg.norm(delta, axis=1)
+    steps = np.ceil(length*2.1).astype(np.int32)
+    # Skip broad marks and bound memory on native-sized pages.
+    steps[np.minimum(points[:-1, 2], points[1:, 2]) > 3.2] = 0
+    steps[steps > 0] += 1
+    # Discard the optional pass before allocating large stamp arrays.
+    if (not steps.any() or steps.sum() > 850000 or
+            np.dot(steps.astype(float), np.minimum(4., points[:-1, 2]+.8)**2) > 4600000):
+        return None
+    seg = np.repeat(np.arange(len(steps)), steps)
+    u = (np.arange(len(seg))-np.repeat(np.cumsum(steps)-steps, steps))/(steps[seg]-1)
+    slope, stop, chord = tangent[seg], tangent[seg+1], delta[seg]
+    v = u[:, None]
+    centers = xy[seg]+v*(slope+v*(3*chord-2*slope-stop+v*(slope+stop-2*chord)))
+    radius = points[seg, 2]+u*(points[seg+1, 2]-points[seg, 2])
+    line = np.searchsorted(ends, seg, side="right")
+    keys, stamps = [], []
+    count = 0
+    span = np.arange(-4, 5)
+    for offset in range(0, len(seg), 8192):
+        part = slice(offset, offset+8192)
+        cx, cy = centers[part].T
+        xx = np.floor(cx).astype(np.int32)[:, None]+span
+        yy = np.floor(cy).astype(np.int32)[:, None]+span
+        rr = np.minimum(3.6, radius[part]+.28)
+        row, sy, sx = np.nonzero(((xx+.5-cx[:, None])**2)[:, None, :]
+                                 + ((yy+.5-cy[:, None])**2)[:, :, None] <= rr[:, None, None]**2)
+        x, y = xx[row, sx], yy[row, sy]
+        valid = (x >= 0) & (x < w) & (y >= 0) & (y < h)
+        k = row[valid]+offset
+        key = (line[k]*h+y[valid])*w+x[valid]
+        # Most duplicate samples occur within one small batch.
+        dist = np.hypot(x[valid]+.5-centers[k, 0], y[valid]+.5-centers[k, 1])
+        quality = radius[k]-dist
+        order = np.lexsort((-quality, key))
+        pick = order[np.r_[True, np.diff(key[order]) != 0]] if len(key) else order
+        count += len(pick)
+        if count > 1200000:
+            return None
+        keys.append(key[pick])
+        stamps.append(k[pick])
+    key, sample = np.concatenate(keys), np.concatenate(stamps)
+    if not len(key):
+        return None
+    pixel = key % (h*w)
+    dx = pixel % w+.5-centers[sample, 0]
+    dy = pixel//w+.5-centers[sample, 1]
+    d = np.hypot(dx, dy)
+    order = np.lexsort((d-radius[sample], key))
+    take = order[np.r_[True, np.diff(key[order]) != 0]]
+    sample = sample[take]
+    return (pixel[take], seg[sample], u[sample], dx[take], dy[take])
+
+
+def _spline_depth(r, opacity, distance):
+    # The measured flat profile underestimates repeated dabs on a spline,
+    # particularly near the middle of a translucent hairline.
+    d = brush_depth(r, opacity, distance)
+    gain = np.interp(opacity, [.2, .5, .8, 1.], [.14, .22, .18, .115])
+    core = np.clip((r-distance-.42)*2, 0., 1.)
+    fine = np.clip((1.05-r)*5., 0., 1.)*np.clip((.5-opacity)*10., 0., 1.)
+    return np.minimum(.999, d*(1+gain+.08*core+.13*fine))
+
+
+def balance_strokes(lines, ink, lower, edge, passes=None):
+    """Fit neighbouring editable strokes against one shared raster prediction."""
+    if not lines or (passes is not None and passes < 1):
+        return lines
+    ends = np.cumsum([len(line) for line in lines])
+    if ends[-1] > 400000 or any(len(line) < 2 for line in lines):
+        return lines
+    original = np.concatenate(lines)
+    if passes is None:
+        # On uniformly pale or dark pages, repeated geometric corrections
+        # rapidly overfit individual edge pixels. Mixed ink needs more work.
+        saturated = np.mean(original[:, 3] >= .90)
+        passes = 3 if .20 < saturated < .85 else 1
+    contacts = _brush_contacts(original, ends, ink.shape)
+    if contacts is None:
+        return lines
+    pixels, i, u, x, y = contacts
+    positions, group = np.unique(pixels, return_inverse=True)
+    group = group.ravel()
+    del contacts, pixels
+    target = ink.ravel()[positions]/255.
+    fringe = edge.ravel()[positions]/255.
+    below = lower.ravel()[positions]/255.
+    source = below+(1-below)*target
+    # Retained ink is evidence of the contour, not a second opacity target.
+    outline = np.maximum(target, np.minimum(fringe, .43))
+    # Smooth ink membership near threshold so that gradients can move an
+    # edge by a fraction of a pixel without toggling the entire profile.
+    def band(a):
+        return np.clip((a-.293)*7., -.5, .5)
+    wanted = band(outline)
+    combined = band(source)
+    ref = original[i]+u[:, None]*(original[i+1]-original[i])
+    def predict(points):
+        step = points-original
+        dx, dy, dr, do = (step[i]+u[:, None]*(step[i+1]-step[i])).T
+        distance = np.hypot(x-dx, y-dy)
+        depth = _spline_depth(ref[:, 2]+dr, ref[:, 3]+do, distance)
+        # In optical density, contributions of separate strokes add.
+        trans = np.exp(np.bincount(group, weights=np.log1p(-depth)))
+        vector = 1-trans
+        full = below+(1-below)*vector
+        loss = (abs(vector-target)+.88*abs(band(vector)-wanted)
+                +.55*abs(full-source)+.37*abs(band(full)-combined))
+        return loss.sum(), vector, depth, distance, trans
+    def project(value):
+        return (np.bincount(i, weights=(1-u)*value, minlength=len(original))
+                + np.bincount(i+1, weights=u*value, minlength=len(original)))
+    points = original
+    state = predict(points)
+    eligible = (original[:, 2] >= .8) & (original[:, 2] < 3.1) & (original[:, 3] >= .29)
+    start = np.r_[0, ends[:-1]]
+    rows = np.floor(original[:, 1]).astype(int).clip(0, ink.shape[0]-1)
+    cols = np.floor(original[:, 0]).astype(int).clip(0, ink.shape[1]-1)
+    # A nearly uniform, faint stroke can fade along its entire length if
+    # a small brush error is applied repeatedly. Keep the initial profile
+    # when no reliable contrast change supports another correction.
+    peak = ndi.maximum_filter(ink, 3, mode="constant")[rows, cols]
+    low = np.minimum.reduceat(peak, start)
+    high = np.maximum.reduceat(peak, start)
+    faint = (high <= 96) & (high-low <= 4)
+    eligible &= ~np.repeat(faint, ends-start)
+    if (original[:, 2] > 3.2).any():
+        # Wide interiors are not modelled by the small stamp neighbourhood.
+        # Freeze fine lines at those crossings instead of widening them.
+        broad = ndi.minimum_filter(ink, 5, mode="constant") >= 75
+        broad = ndi.maximum_filter(broad, 7, mode="constant")
+        eligible &= ~broad[rows, cols]
+    eligible[start] = eligible[ends-1] = False
+    for _ in range(passes):
+        cost, vector, depth, distance, trans = state
+        # Fit opposing edges through a signed normal displacement and a
+        # shared radius change. Downweight the ink covered by other lines.
+        full = below+(1-below)*vector
+        error = .36*(target-vector)+.18*(wanted-band(vector))
+        error += .09*(source-full)*(1-below)
+        # Give weak edge pixels a little margin against brush quantization.
+        error += .032*((outline >= 75/255.) & (vector < .36))
+        error += .11*(combined-band(full))*(1-below)
+        other = trans[group]/(1-depth)
+        edge_weight = np.clip(1.25-abs(distance-ref[:, 2]+.44)*1.45, 0., 1.)*other
+        mass = .34+project(edge_weight)
+        force = error[group]*edge_weight
+        inv = 1/np.maximum(distance, .25)
+        shift_x = project(force*x*inv)/mass
+        shift_y = project(force*y*inv)/mass
+        width = project(force)/mass
+        dark = depth*other
+        opacity = project(error[group]*dark)/(.55+project(dark))
+        # Multiple semitransparent strokes contribute to the same pixel.
+        # Even near saturation, penalize shared excess over the target.
+        excess = np.maximum(vector-target, 0.)[group]*(1-other)*depth
+        opacity -= .5*project(excess)/(.55+project(depth))
+        direction = np.column_stack((shift_x, shift_y, width*.58, opacity*.35))
+        direction[~eligible] = 0.
+        limits = np.array([.24, .24, .145, .105])
+        winner = None
+        for strength in (1.25, .55):
+            delta = np.clip(points-original+direction*strength, -limits, limits)
+            candidate = original+delta
+            candidate[:, 2] = np.maximum(candidate[:, 2], np.minimum(original[:, 2], .8))
+            candidate[:, 3] = np.minimum(candidate[:, 3], 1.)
+            trial = predict(candidate)
+            if trial[0]+.00001*state[0] < cost:
+                winner, cost = (candidate, trial), trial[0]
+        if winner is None:
+            break
+        points, state = winner
+    return [points[a:b] for a, b in zip(start, ends)]
+
+
 def _endpoint(line):
     """Outward tangent, change in direction and local bend over two chords."""
     if line[0, 2] > 1.35 or np.linalg.norm(line[0, :2]-line[-1, :2]) < 2.5:

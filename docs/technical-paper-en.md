@@ -60,7 +60,17 @@ The exporter adds points at tone changes along a faint stroke, away from sharp b
 
 We saved crops from three drawings in CLIP STUDIO PAINT 4.1.4 after 0, 1, 2, 3, 5 and 7 passes. On the detailed crop the prototype differed by less than 0.001 percentage points of IoU between 5 and 7 passes. The monochrome crop got worse after the first pass, while the pilot crop peaked at 7. We also compared nine settings for width, position and tone. These trials informed the conservative correction and do not establish an optimum for other styles.
 
-At full size and luminance 180 or lower, the detailed drawing rose from 5,076 to 5,523 strokes and from 68,506 to 79,465 points. Vector-only IoU rose from 85.120% to 86.503%, with 16,775 missed and 7,464 excess pixels. The monochrome drawing reached 95.877% with 10 more missed and 32 fewer excess pixels. The pilot on the right in the README retained 5,638 strokes and 52,276 points. Only the selected strand’s 86 points moved one pixel to the right. Vector-only IoU reached 46.862%, and edited composite IoU went from 95.530% to 95.595%.
+At full size and luminance 180 or lower, the detailed drawing rose from 5,076 to 5,523 strokes and from 68,506 to 79,465 points. Vector-only IoU rose from 85.120% to 86.503%, with 16,775 missed and 7,464 excess pixels. The monochrome drawing reached 95.877% with 10 more missed and 32 fewer excess pixels. The pilot in the adaptive correction test retained 5,638 strokes and 52,276 points. Only the selected strand’s 86 points moved one pixel to the right. Vector-only IoU reached 46.862%, and edited composite IoU went from 95.530% to 95.595%.
+
+## Development build · Fitting contours and neighboring strokes together
+
+With separated layers on white paper and the original hidden, the exporter checks residual ink at darkness levels 48, 36 and 68, in that order. It samples both sides of each ridge along the dominant normal axis to estimate a subpixel center. It excludes overlapping ownership, broad shadows and regular patterns of matching cells. Only pixels covered by accepted strokes change layers.
+
+The renderer uses a brush profile measured with test lines. It selects one representative sample per stroke and pixel and multiplies transmittances across strokes. It scores both the vector contour and the composite against two correction strengths and the unchanged estimate. The fraction of nearly opaque points determines whether to run up to one or three passes. Endpoints and nearly uniform faint strokes stay fixed. Work limits, including a ceiling of 400,000 points, can skip this joint step.
+
+At full size and luminance 180 or below, previews saved by CLIP STUDIO PAINT EX 4.1.4 reached 96.916% IoU on the monochrome drawing and 88.810% on the detailed drawing. The latter retained 6,126 strokes and 85,137 points, with 2,393 fewer missed and 1,969 fewer excess pixels than the adaptive correction build. The pilot scored 47.261% with vectors alone and 96.573% after moving a strand one pixel right with the raster layers visible. Composite misses rose from 1,759 to 2,386, while excess pixels fell from 18,243 to 12,996.
+
+All 18 pencil strokes at nine tones covered all 430 sampled columns. Applying the correction indiscriminately reduced pencil IoU to 66.500%. Protecting uniform faint strokes brought it to 86.033%. On two color composites the mean absolute error across RGB channels dropped from 1.178 to 1.136 and from 1.000 to 0.962. These results depend on the artwork and the evaluation threshold.
 
 ## v1.0.0 · Separate source layers
 
