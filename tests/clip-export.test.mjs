@@ -38,10 +38,17 @@ test('local CLIP route rejects foreign requests and explains missing Python; pub
 test('CLIP payload carries editable-profile pixels, retained paint and a hidden original', async () => {
   const layer = (label, value) => ({ label, left: 0, top: 0, width: 1, height: 1, pixels: new Uint8Array(4).fill(value) });
   const image = { width: 1, height: 1, rgba: new Uint8Array(4).fill(3) };
-  const payload = await E.clipPayload(image, [layer('ink', 1), layer('color', 2), layer('paper', 4)], true);
+  const payload = await E.clipPayload(image, [
+    { ...layer('ink\ud800🐦', 1), id: 0, name: 'Ink' },
+    { ...layer('color', 2), id: 1, name: 'Hatching' }, layer('paper', 4)
+  ], true);
   const data = await new Response(payload.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   const size = new DataView(data).getUint32(0, true);
   const descriptor = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, size)));
+  assert.deepEqual(descriptor.layers.map(layer => layer.separation),
+    ['Ink', 'Hatching', undefined, undefined]);
+  assert.equal(descriptor.layers[0].name, 'ink 🐦');
+  await assert.rejects(E.clipPayload({ ...image, width: 8193 }, [layer('ink', 1), layer('paper', 4)]), /Preview size/);
   assert.deepEqual(descriptor.layers.map(({ kind, hidden }) => [kind, hidden]),
     [['ink', false], ['fill', true], ['source', true], ['paper', false]]);
   assert.deepEqual([...new Uint8Array(data, size + 4)],

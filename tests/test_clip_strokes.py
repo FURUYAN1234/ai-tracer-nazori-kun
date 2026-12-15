@@ -6,10 +6,118 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from clip_strokes import paint_path, split_ink
+from clip_export import brush_opacity, brush_radii, detail_ink
 from skimage.draw import line
 
 
 class ClipStrokesTests(unittest.TestCase):
+    def test_hairline_calibration_preserves_tone_and_broad_radius(self):
+        samples = np.array([[0, 0, .5, 1.], [1, 0, .5, .15], [2, 0, 6., .65]])
+        radii = brush_radii(samples)
+        self.assertTrue(.5 <= radii[0] < radii[1] < 1.09)
+        self.assertAlmostEqual(radii[2], 6.46)
+        np.testing.assert_allclose(brush_opacity(samples, radii), [1., .15, .65])
+
+    def test_faint_pencil_and_halftone_have_different_ownership(self):
+        ink = np.zeros((64, 150), np.uint8)
+        ink[11, 6:135] = 24
+        ink[20, 6:135] = 48
+        ink[27:30, 70:73] = 40
+        ink[35:58, 20:100] = 44
+        strokes, rest = split_ink(ink)
+        self.assertEqual(len(strokes), 2)
+        self.assertFalse(rest[:24].any())
+        np.testing.assert_array_equal(rest[24:], ink[24:])
+        for stroke, level in zip(sorted(strokes, key=lambda s: s[0, 1]), (24, 48)):
+            np.testing.assert_allclose(stroke[:, 3], level/255)
+
+    def test_detail_is_cropped_visible_neutral_and_supported(self):
+        pen = np.zeros((70, 100, 4), np.uint8)
+        pixels = np.zeros((40, 60, 4), np.uint8)
+        pixels[5, 4:54] = [209, 209, 209, 255]
+        pixels[10, 4:54] = [175, 175, 171, 255]
+        pixels[20:36, 8:40] = [199, 199, 199, 255]
+        layer = dict(separation='Detail', left=9, top=6, width=60, height=40, hidden=False)
+        records = [({'separation': 'Ink'}, pen), (layer, pixels), ({}, pen), ({}, np.full_like(pen, 255))]
+        alpha, details = detail_ink(records)
+        self.assertEqual(len(details), 1)
+        self.assertEqual(np.count_nonzero(alpha), 50)
+        self.assertTrue(np.all(alpha[11, 13:63] == 46))
+        for role in ('Dots', 'Shadow 1'):
+            records[1] = (dict(layer, separation=role), pixels)
+            self.assertFalse(detail_ink(records)[0].any())
+        records[1] = (layer, pixels)
+        blocked = records[:2]+[(dict(layer, separation='Base'), pixels)]+records[2:]
+        self.assertFalse(detail_ink(blocked)[0].any())
+        records[-1][1][:, :, 0] = 240
+        self.assertFalse(detail_ink(records)[0].any())
+        records[-1][1][:, :, 0] = 255
+        layer['hidden'] = True
+        self.assertFalse(detail_ink(records)[0].any())
+        self.assertFalse(pen.any())
+
+    def test_pencil_crosses_layer_boundaries_without_absorbing_dots(self):
+        pen = np.zeros((40, 120, 4), np.uint8)
+        gray = pen.copy()
+        dots = pen.copy()
+        gray[10, 6:114] = [235, 235, 235, 255]
+        gray[10, 59:62] = 0
+        dots[10, 59:62] = [235, 235, 235, 255]
+        dots[20:22, 59:61] = [60, 60, 60, 255]
+        layer = dict(left=0, top=0, width=120, height=40, hidden=False)
+        records = [({'separation': 'Ink'}, pen), (dict(layer, separation='Dots'), dots),
+                   (dict(layer, separation='Wash'), gray), ({}, pen), ({}, np.full_like(pen, 255))]
+        alpha, _ = detail_ink(records)
+        lines, rest = split_ink(alpha, pen=pen[:, :, 3])
+        self.assertEqual(len(lines), 1)
+        self.assertGreater(np.ptp(lines[0][:, 0]), 105)
+        self.assertFalse(rest.any())
+        self.assertFalse(alpha[20:].any())
+
+    def test_adjacent_crossings_use_their_own_arms(self):
+        for gap in (9, 12, 15, 18):
+            for width in (1, 3):
+                mask = np.zeros((200, 200), np.uint8)
+                mask[99:99+width, 10:190] = 255
+                columns = range(30, 171, gap)
+                for x in columns:
+                    mask[20:180, x:x+width] = 255
+                strokes, _ = split_ink(mask)
+                self.assertEqual(len(strokes), len(columns)+1)
+                self.assertEqual(sum(np.ptp(s[:, 0]) > 170 for s in strokes), 1)
+                self.assertEqual(sum(np.ptp(s[:, 1]) > 150 for s in strokes), len(columns))
+
+    def test_page_tone_changes_density_on_curves_but_not_flat_runs(self):
+        x = np.arange(5, 150)
+        def counts(tone):
+            mask = np.zeros((210, 155), np.uint8)
+            mask[(40+6*np.sin(x/8)).astype(int), x] = 255
+            mask[60:200:7, 5:150] = tone
+            strokes, _ = split_ink(mask)
+            self.assertEqual(len(strokes), 21)
+            return sorted(len(s) for s in strokes)
+        light, dark = counts(45), counts(255)
+        self.assertGreater(light[-1], dark[-1])
+        self.assertEqual(light[:-1], dark[:-1])
+
+    def test_rotated_crossings_keep_two_end_to_end_paths(self):
+        y, x = np.mgrid[-72:73, -72:73]
+        def line_mask(degrees, width):
+            theta = np.deg2rad(degrees)
+            shift = 0 if width % 2 else .45
+            return abs(y*np.cos(theta)-x*np.sin(theta)+shift) < width/2
+        for w1, w2 in [(1, 1), (1, 3), (1, 5), (2, 4), (3, 5), (3, 3), (5, 5)]:
+            for angle in [15, 25, 35, 45, 60, 75, 90]:
+                for base in [0, 17, 42]:
+                    with self.subTest(widths=(w1, w2), base=base, angle=angle):
+                        mask = line_mask(base, w1) | line_mask(base+angle, w2)
+                        strokes, _ = split_ink((mask & (x*x+y*y <= 3600)).astype(np.uint8)*255)
+                        self.assertEqual(len(strokes), 2)
+                        for stroke in strokes:
+                            a, b = stroke[[0, -1], :2]
+                            self.assertGreater(np.linalg.norm(a-b), 105)
+                            self.assertLess(np.linalg.norm(a+b-145), 9)
+
     def test_short_ink_accents_are_editable_and_dots_are_retained(self):
         alpha = np.zeros((32, 40), np.uint8)
         alpha[8, 5:11] = 255

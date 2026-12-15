@@ -574,12 +574,18 @@
     const source = { label: '元絵', left: 0, top: 0, width, height, hidden: true,
       pixels: image.sourceRgba ?? image.rgba };
     const stack = [...layers.slice(0, -1), source, layers.at(-1)];
+    if (width > 8192 || height > 8192 || width * height > 16000000 || stack.length > 303 ||
+        stack.reduce((total, layer) => total + layer.pixels.byteLength, 0) > 256 * 1024 * 1024) {
+      throw new Error('CLIP保存の容量上限です。プレビュー寸法を選んでください。 / Use Preview size for CLIP export.');
+    }
     const metadata = stack.map(({ label, left, top, width: w, height: h, hidden }, index) => {
       const kind = index === 0 ? 'ink' : index === stack.length - 2 ? 'source' : index === stack.length - 1 ? 'paper' : 'fill';
-      return { kind, name: Array.from(label.replace(/[\x00-\x1f]/g, ' ')).slice(0, 120).join(''),
+      const separation = Number.isInteger(stack[index].id) ? stack[index].name : undefined;
+      return { kind, separation, name: Array.from(label.replace(/[\x00-\x1f\ud800-\udfff]/gu, ' ')).slice(0, 120).join(''),
         left, top, width: w, height: h, hidden: !!hidden || kind === 'fill' && hideColors };
     });
     const bytes = new TextEncoder().encode(JSON.stringify({ width, height, layers: metadata }));
+    if (bytes.length > 96000) throw new Error('レイヤー名を短くしてください。 / Shorten layer names.');
     const header = new Uint8Array(4);
     new DataView(header.buffer).setUint32(0, bytes.length, true);
     const raw = new Blob([header, bytes, ...stack.map(layer => layer.pixels)]);

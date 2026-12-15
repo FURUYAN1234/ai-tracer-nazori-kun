@@ -6,12 +6,13 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from scipy import ndimage as ndi
 from PIL import __version__ as pillow_version
 from packaging.version import Version
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "vendor" / "clipvec")]
-from clip_strokes import split_ink
+from clip_strokes import FAINT_INK, fine_ridges, split_ink
 from clipvec.document import ClipDocument
 from clipvec.vector import Point, Stroke
 
@@ -53,24 +54,110 @@ def read_payload(stream):
     return width, height, records
 
 
+def detail_ink(records):
+    """Propose neutral line detail for fitting without moving unfit pixels."""
+    meta, pen = records[0]
+    alpha = pen[:, :, 3]
+    if (meta.get("separation") != "Ink" or meta.get("hidden")
+            or records[-1][0].get("hidden") or not np.all(records[-1][1] == 255)):
+        return alpha, []
+    candidates = alpha.copy()
+    details = []
+    # Only a single exposed gray mark over white paper can be replaced
+    # by translucent black without revealing lower-layer content.
+    occupied = (alpha > 0).astype(np.uint16)
+    for layer, pixels in records[1:-2]:
+        x, y = layer["left"], layer["top"]
+        h, w = pixels.shape[:2]
+        occupied[y:y+h, x:x+w] += pixels[:, :, 3] > 0
+    for index, (layer, pixels) in enumerate(records[1:-2], 1):
+        role = layer.get("separation")
+        if layer["hidden"] or role not in ("Detail", "Hatching", "Wash", "Dots"):
+            continue
+        x, y = layer["left"], layer["top"]
+        box = np.s_[y:y+layer["height"], x:x+layer["width"]]
+        gray = pixels[:, :, 0]
+        neutral = ((pixels[:, :, 3] == 255) & (gray == pixels[:, :, 1])
+                   & (gray == pixels[:, :, 2]) & (gray <= 255-FAINT_INK))
+        take = neutral & (occupied[box] == 1)
+        if not take.any():
+            continue
+        candidates[box][take] = 255-gray[take]
+        details.append((index, box, take))
+    if not details:
+        return alpha, []
+    # A long pencil stroke may have been split among several layers.
+    # Accept complete narrow components, never a rim of a broad wash.
+    # Halftone alone does not count as evidence of a continuous line.
+    labels, n = ndi.label(candidates >= FAINT_INK, structure=np.ones((3, 3)))
+    ridges = fine_ridges(candidates)
+    size = np.bincount(labels.ravel(), minlength=n+1)
+    narrow = np.bincount(labels[ridges], minlength=n+1) >= .90*size
+    evidence = alpha >= FAINT_INK
+    for index, box, take in details:
+        if records[index][0]["separation"] != "Dots":
+            evidence[box] |= take
+    supported = np.bincount(labels[evidence], minlength=n+1) >= 6
+    whole = (narrow & supported & (size >= 12))[labels]
+    for index, box, take in details:
+        layer, pixels = records[index]
+        if layer["separation"] in ("Dots", "Wash"):
+            take &= whole[box] & ridges[box]
+        else:
+            own = fine_ridges(np.where(take, 255-pixels[:, :, 0], 0))
+            take &= own | (whole[box] & ridges[box])
+        remove = (alpha[box] == 0) & (pixels[:, :, 3] > 0) & ~take
+        candidates[box][remove] = 0
+    return candidates, details
+
+
+def brush_radii(line):
+    radius, opacity = line[:, 2], line[:, 3]
+    compensation = np.interp(radius, [.5, 1, 1.5, 2, 3.5, 6],
+                             [.59, .63, .57, .55, .51, .46])
+    # A dark hairline reaches the visible edge sooner than a pale stroke.
+    # Fade out the correction on broad strokes and retain the fine tips.
+    thin = np.interp(radius, [.5, 1, 1.5, 2.5], [.68, 1., .9, 0.])
+    correction = np.interp(opacity, [.25, .42, .62, .85, 1.],
+                           [-.045, -.015, .13, .225, .25])
+    calibrated = radius+compensation-thin*correction
+    return calibrated-.11*np.clip(3-calibrated, 0., 1.)
+
+
+def brush_opacity(line, radii):
+    # Compensate for weak antialiasing on narrow marks only. Fade the
+    # gain out below the ink threshold to keep faint pencil work faint.
+    tone = line[:, 3]
+    gain = .26*np.clip(3-radii, 0., 1.)*np.clip((tone-.20)/.20, 0., 1.)
+    return np.minimum(1., tone*(1+gain))
+
+
 def write_clip(source, destination):
     with gzip.open(source, "rb") as stream:
         width, height, records = read_payload(stream)
     _, ink = records[0]
-    lines, residual = split_ink(ink[:, :, 3])
+    alpha, details = detail_ink(records)
+    lines, residual = split_ink(alpha, pen=ink[:, :, 3])
+    # Commit only pixels actually claimed by an accepted stroke. The
+    # original ink mask remains the denominator of the coverage header.
+    for index, box, take in details:
+        take &= residual[box] == 0
+        if take.any():
+            layer, pixels = records[index]
+            pixels = pixels.copy()
+            pixels[:, :, 3][take] = 0
+            records[index] = (layer, pixels)
+    residual[ink[:, :, 3] == 0] = 0
     document = ClipDocument.new(width, height)
     original_vector = document.vector_layers()[0]
     document.set_layer_props(original_vector.layer_id, name="ペン線（ベクター）")
     brush = document.default_brush_id()
     strokes = []
     for line in lines:
-        # The weak AA brush loses more coverage on hairlines. Interpolate
-        # radial compensation measured on 1–12 px strokes saved by CSP.
-        radii = line[:, 2] + np.interp(line[:, 2], [.5, 1, 1.5, 2, 3.5, 6],
-                                       [.59, .63, .57, .55, .51, .46])
+        radii = brush_radii(line)
         radius = float(max(radii))
         points = [Point(float(x), float(y), width=float(r / radius), opacity=float(opacity))
-                  for (x, y, _, opacity), r in zip(line, radii)]
+                  for (x, y, _, _), r, opacity in zip(line, radii, brush_opacity(line, radii))]
         strokes.append(Stroke(points, color=(0, 0, 0), radius=radius, brush_id=brush))
     document.set_strokes(original_vector.layer_id, strokes)
     document.con.execute("update BrushStyle set AntiAlias=?", (1,))

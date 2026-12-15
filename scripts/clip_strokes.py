@@ -8,11 +8,12 @@ from skimage.morphology import skeletonize
 
 
 STRAIGHT_ENOUGH = -0.45
+FAINT_INK = 18
 NEIGHBORS = ((-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1))
 
 
 def skeleton_graph(skeleton):
-    nodes = set(map(tuple, np.argwhere(skeleton)))
+    nodes = {(int(y), int(x)) for y, x in np.argwhere(skeleton)}
     graph = {}
     for y, x in sorted(nodes):
         neighbors = []
@@ -39,6 +40,8 @@ def resolve_crossings(graph, distance):
                 neck.append(b if a == neck[-2] else a)
             end = neck[-1]
             if end <= start or len(graph[end]) != 3:
+                continue
+            if any(max(abs(a[0]-b[0]), abs(a[1]-b[1])) > 1 for a,b in zip(neck, neck[1:])):
                 continue
             arms = []
             for node, inward in ((start, link), (end, neck[-2])):
@@ -87,6 +90,137 @@ def resolve_crossings(graph, distance):
                 graph[center].append(ray[4])
             distance[center] = np.median(radii)
             break
+
+
+def join_crossing_clusters(graph, distance):
+    """Resolve multi-pixel junctions using evidence outside the shared ink."""
+    seen = set()
+    clusters = {}
+    for root in list(graph):
+        if root in seen or len(graph[root]) < 3:
+            continue
+        pending, core, exits = [root], set(), []
+        while pending:
+            node = pending.pop()
+            if node in seen:
+                continue
+            seen.add(node)
+            core.add(node)
+            for first in graph[node]:
+                ray = [node, first]
+                while len(ray) <= 64 and len(graph[ray[-1]]) == 2:
+                    a, b = graph[ray[-1]]
+                    ray.append(b if a == ray[-2] else a)
+                if len(ray) <= 8 and len(graph[ray[-1]]) >= 3:
+                    core.update(ray[1:-1])
+                    pending.append(ray[-1])
+                else:
+                    exits.append(ray)
+        if len(core) <= 48 and len(exits) in (3, 4):
+            for node in core:
+                if len(graph[node]) >= 3:
+                    clusters[node] = (core, exits)
+
+    def try_join(core, rays):
+        if len(rays) != 4 or min(map(len, rays)) < 9:
+            return False
+        if any(r[-1] in core for r in rays):
+            return False
+        arms = [r[1:16] for r in rays]
+        if len({p for arm in arms for p in arm} | core) != len(core)+sum(map(len, arms)):
+            return False
+        # Only the three points used in the splice must still be live.
+        # A neighbouring junction can already own the far tip.
+        if any(len(graph.get(p, ())) != 2 for arm in arms for p in arm[:3]):
+            return False
+        # Measure each outgoing direction over several pixels. A good pair
+        # points along the same chord from both ends, at comparable thickness.
+        tips = np.array([arm[-1] for arm in arms], float)
+        origins = np.array([arm[2] for arm in arms], float)
+        vec = tips-origins
+        size = np.linalg.norm(vec, axis=1)
+        if min(size) < 4:
+            return False
+        vec /= size[:, None]
+        radii = [distance[arm[-1]] for arm in arms]
+
+        def cost(i, j):
+            axis = tips[i]-tips[j]
+            axis /= np.linalg.norm(axis)
+            ratio = min(radii[i], radii[j])/max(radii[i], radii[j])
+            return 1-min(vec[i] @ axis, -vec[j] @ axis)+.06*(1-ratio)
+
+        choices = (((0,1),(2,3)), ((0,2),(1,3)), ((0,3),(1,2)))
+        best = min(choices, key=lambda pairs: sum(cost(i,j) for i,j in pairs))
+        if max(cost(i,j) for i,j in best) > .065:
+            return False
+        (i,j),(k,l) = best
+        axes = np.column_stack((tips[i]-tips[j], tips[l]-tips[k]))
+        if abs(np.linalg.det(axes)) < .12*np.prod(np.linalg.norm(axes, axis=0)):
+            return False
+        at = np.linalg.solve(axes, tips[l]-tips[j])
+        if min(at) < .22 or max(at) > .78:
+            return False
+        for i,j in best:
+            length = int(np.linalg.norm(origins[i]-origins[j]))+2
+            # A subpixel diagonal can fall between two adjacent pixels.
+            # Check the covered fraction along the actual chord as well.
+            path = np.linspace(origins[i], origins[j], length)
+            support = ndi.map_coordinates(distance, path.T, order=1)
+            if np.any(support < .12) or np.mean(support) < .60:
+                return False
+        # Bypass the ambiguous pixels. Unclaimed ink stays on the raster.
+        for node in core:
+            del graph[node]
+        for i,j in best:
+            for a,b in ((i,j),(j,i)):
+                arm = arms[a]
+                del graph[arm[0]], graph[arm[1]]
+                graph[arm[2]].remove(arm[1])
+                graph[arm[2]].append(arms[b][2])
+        return True
+
+    for node, (core, rays) in clusters.items():
+        if node != min(p for p in core if p in clusters) or not all(p in graph for p in core):
+            continue
+        if len(rays) == 4:
+            try_join(core, rays)
+            continue
+        for neck in sorted(rays, key=len):
+            end = neck[-1]
+            if end not in clusters or end in core or len(neck) > 56:
+                continue
+            other, outer = clusters[end]
+            if len(outer) != 3 or not all(p in graph for p in other):
+                continue
+            joined = core | other | set(neck)
+            arms = [r for r in rays+outer if r[1] not in joined]
+            if all(p in graph for p in joined) and try_join(joined, arms):
+                break
+
+
+def trim_flat_caps(graph, distance):
+    """Two tiny terminal prongs on one thick cap are not separate strokes."""
+    for node in list(graph):
+        if node not in graph or len(graph[node]) != 3 or distance[node] < 2:
+            continue
+        reach = min(5, int(distance[node]*1.6))
+        ends = []
+        for first in graph[node]:
+            ray = [node, first]
+            while len(ray) <= reach and len(graph[ray[-1]]) == 2:
+                a, b = graph[ray[-1]]
+                ray.append(b if a == ray[-2] else a)
+            if len(ray)-1 <= reach and len(graph[ray[-1]]) == 1:
+                ends.append(ray)
+            elif len(graph[ray[-1]]) != 2:
+                break
+        else:
+            if len(ends) == 2:
+                for ray in ends:
+                    graph[node].remove(ray[1])
+                    for tip in ray[1:]:
+                        del graph[tip]
 
 
 def direction(graph, distance, joint, neighbor):
@@ -245,7 +379,10 @@ def fit_path(path, distance, limit, caps=(True, True)):
     xy[valid] = center[valid]
     radius[valid] = half[valid]
     blend = .14
-    xy[1:-1] += blend * (xy[:-2] - 2*xy[1:-1] + xy[2:])
+    # Bound the displacement at the ends of a reconstructed crossing.
+    delta = np.diff(xy, axis=0)
+    delta /= np.maximum(1., np.linalg.norm(delta, axis=1)[:, None]/1.5)
+    xy[1:-1] += blend * np.diff(delta, axis=0)
     points = np.column_stack((xy, radius))
     points = points[np.r_[True, np.any(np.diff(points, axis=0) != 0, axis=1)]]
     length = np.r_[0, np.cumsum(np.linalg.norm(np.diff(points[:, :2], axis=0), axis=1))]
@@ -255,7 +392,7 @@ def fit_path(path, distance, limit, caps=(True, True)):
     return points
 
 
-def simplify(points, pos_tol, width_tol):
+def simplify(points, pos_tol, width_tol, tone=None):
     length = np.r_[0, np.cumsum(np.linalg.norm(np.diff(points[:, :2], axis=0), axis=1))]
     keep = [0, len(points) - 1]
     pending = [(keep[0], keep[-1])]
@@ -267,6 +404,9 @@ def simplify(points, pos_tol, width_tol):
         t = (length[a + 1:b] - length[a]) / span
         error = points[a + 1:b] - (points[a] + t[:, None] * (points[b] - points[a]))
         error = np.maximum(np.linalg.norm(error[:, :2], axis=1) / pos_tol, abs(error[:, 2]) / width_tol)
+        if tone is not None:
+            expected = tone[a]+t*(tone[b]-tone[a])
+            error = np.maximum(error, abs(tone[a+1:b]-expected)/.16)
         pivot = int(np.argmax(error))
         if error[pivot] > 1 or span > 80:
             if error[pivot] <= 1:
@@ -342,7 +482,7 @@ def evaluate_path(points, alpha):
                 - 6*np.count_nonzero(painted & (source < 32)))
 
     quality = score(region, mask)
-    if corrections.any():
+    if np.any((corrections > 0) & (points[:, 2] > .5)):
         adjusted = points.copy()
         adjusted[:, 2] = np.maximum(.5, points[:, 2]-np.minimum(.48, corrections))
         new_region, new_mask = paint_path(adjusted, alpha.shape)
@@ -374,8 +514,82 @@ def solid_cores(distance, limit):
     return core
 
 
-def split_ink(alpha):
-    """Return stroke (x, y, radius) arrays and the residual alpha on the original grid."""
+def fine_ridges(alpha, minimum=FAINT_INK):
+    """Find narrow contrast ridges, excluding wash interiors and isolated dots."""
+    weak = alpha >= minimum
+    if not weak.any():
+        return weak
+    ridge = np.zeros_like(weak)
+    padded = np.pad(alpha, 2, mode='edge')
+    cutoff = np.maximum(alpha, FAINT_INK) - FAINT_INK
+    h, w = alpha.shape
+    for y, x in ((0, 2), (2, 0), (2, 2), (2, -2)):
+        left = padded[2-y:2-y+h, 2-x:2-x+w]
+        right = padded[2+y:2+y+h, 2+x:2+x+w]
+        ridge |= np.maximum(left, right) <= cutoff
+    labels, n = ndi.label(ridge & weak, structure=np.ones((3, 3)))
+    long = np.bincount(labels.ravel(), minlength=n+1) >= 6
+    # Keep small halftone islands out even when they have six pixels.
+    # Widely separated support within a component implies a line or arc.
+    # Compact the labels first so a page of dots cannot allocate one
+    # Python bounding box per speck.
+    long[0] = False
+    compact = np.cumsum(long, dtype=np.int32)
+    compact[~long] = 0
+    labels = compact[labels]
+    keep = np.ones(int(compact.max())+1, dtype=bool)
+    keep[0] = False
+    for i, box in enumerate(ndi.find_objects(labels), 1):
+        keep[i] = max(s.stop-s.start for s in box) >= 6
+    return keep[labels]
+
+
+def fitting_ink(alpha):
+    """Include supported faint strokes, but not the fringe of a dark line."""
+    faint = (alpha >= FAINT_INK) & (alpha < 64)
+    if not faint.any():
+        return alpha
+    near = ndi.maximum_filter(alpha, size=3)
+    weak = faint & (near <= alpha.astype(np.int16)+24) & fine_ridges(alpha)
+    if not weak.any():
+        return alpha
+    support = alpha.copy()
+    support[weak] = 64
+    return support
+
+
+def adaptive_fit(samples, alpha, detail, tone):
+    """Spend points on fine curves and tonal transitions, less on flat runs."""
+    radius = np.median(samples[:, 2])
+    fine = np.clip(1.5-radius, 0., 1.)
+    scale = 1.32-.38*fine-.22*detail
+    full = simplify(samples, .20*scale, .24*scale, tone)
+    fitted = evaluate_path(full, alpha)
+    if len(full) < 4:
+        return fitted
+    sparse = simplify(samples, .46*scale, .42*scale, tone)
+    saved = len(full)-len(sparse)
+    if saved <= .15*len(full):
+        return fitted
+    alternative = evaluate_path(sparse, alpha)
+    # A faint line can vanish with a subpixel drift. Be conservative on
+    # fine pages, but still compress perfectly straight runs.
+    budget = min((.022-.014*detail)*fitted[0], .45*saved)
+    return alternative if alternative[0] >= fitted[0]-budget else fitted
+
+
+def center_tone(original, points):
+    coords = (points[:, 1]-.5, points[:, 0]-.5)
+    levels = ndi.map_coordinates(original, coords, order=1, mode='nearest')
+    nearest = ndi.map_coordinates(original, coords, order=0, mode='nearest')
+    # Avoid diluting a one-pixel ridge with the paper beside it.
+    return np.where(points[:, 2] <= .75, np.maximum(levels, nearest), levels)/255.
+
+
+def split_ink(alpha, *, pen=None):
+    """Return stroke (x, y, radius, opacity) arrays and the residual alpha."""
+    original = alpha
+    alpha = fitting_ink(original)
     ink = np.pad(alpha >= 64, 1)
     distance = ndi.distance_transform_edt(ink)
     # Only ink ridges vote. Adding a blank border cannot affect the radius.
@@ -404,7 +618,17 @@ def split_ink(alpha):
         broad = (core_distance <= limit + 1) & ink
     else:
         broad = thick_core
-    skeleton = skeletonize(ink & ~broad)
+    narrow = ink & ~broad
+    skeleton = skeletonize(narrow)
+    # Iterative thinning occasionally erases a long diagonal back to the
+    # junction. Retry only components missing an entire stretch of ink.
+    missing = narrow & ~ndi.maximum_filter(skeleton, size=2*limit+5)
+    if missing.any():
+        labels, count = ndi.label(narrow, structure=np.ones((3, 3)))
+        lost = np.bincount(labels[missing], minlength=count+1)
+        retry = (lost >= 8)[labels]
+        if retry.any():
+            skeleton[retry] = skeletonize(narrow & retry, method="lee")[retry]
     # Preserve the original limit for previews and allow larger native pages.
     # Bound the graph before allocating junctions and edges.
     max_skeleton_pixels = max(350_000, min(1_000_000, alpha.size // 10))
@@ -412,9 +636,14 @@ def split_ink(alpha):
         raise ValueError("ink-too-complex")
 
     graph = skeleton_graph(skeleton)
+    # Use the distribution on the ridges, never the amount of blank paper.
+    ink_levels = original[skeleton[1:-1, 1:-1]]
+    detail = float(np.mean(ink_levels < 155)) if ink_levels.size else 0.
+    trim_flat_caps(graph, distance)
+    join_crossing_clusters(graph, distance)
     resolve_crossings(graph, distance)
     continuation = pair_edges(graph, distance)
-    residual = alpha.copy()
+    residual = original.copy()
     strokes = []
     protect = broad[1:-1, 1:-1]
     for path in trace_paths(graph, continuation):
@@ -430,16 +659,9 @@ def split_ink(alpha):
         samples = fit_path(path, distance, path_limit, caps)
         if samples is None:
             continue
-        quality, points, region, predicted = evaluate_path(simplify(samples, .20, .24), alpha)
-        # Compare rendered splines rather than choosing a page-wide tolerance.
-        # A sparse fit must earn its reduced point count without losing detail.
-        if len(points) >= 6:
-            sparse = simplify(samples, .44, .42)
-            if len(sparse) < .85*len(points):
-                score, sparse, area, mask = evaluate_path(sparse, alpha)
-                budget = min(.018*quality, .45*(len(points)-len(sparse)))
-                if score >= quality-budget:
-                    quality, points, region, predicted = score, sparse, area, mask
+        levels = center_tone(original, samples)
+        tone = ndi.median_filter(levels, size=3, mode='nearest')
+        _, points, region, predicted = adaptive_fit(samples, alpha, detail, tone)
         count = np.count_nonzero(predicted)
         if not count:
             continue
@@ -471,17 +693,19 @@ def split_ink(alpha):
             continue
         # Use the source opacity along the visible center of each line. Nearby
         # solid ink is excluded from the statistics by the centerline sample.
-        center_alpha = ndi.map_coordinates(alpha, (points[:, 1] - 0.5, points[:, 0] - 0.5),
-                                           order=1, mode='nearest').astype(float) / 255
-        opacity = np.clip(ndi.median_filter(center_alpha, size=3, mode='nearest'), 0.25, 1)
+        center_alpha = center_tone(original, points)
+        opacity = np.clip(center_alpha, FAINT_INK/255, 1)
         residual[region][owned] = 0
         strokes.append(np.column_stack((points, opacity)))
     # Move the faint antialiasing fringe with the editable ink. Require
     # two supporting pixels and protect any neighbour of retained ink.
     faint = (alpha > 0) & (alpha < 64)
+    if pen is not None:
+        faint &= pen > 0
     if strokes and faint.any():
         moved = (alpha >= 64) & (residual == 0)
         support = ndi.convolve(moved.astype(np.uint8), np.ones((3, 3), np.uint8), mode="constant")
-        retained = ndi.maximum_filter(residual >= 64, size=3, mode="constant")
+        independent = (residual >= FAINT_INK) & (support == 0)
+        retained = ndi.maximum_filter((residual >= 64) | independent, size=3, mode="constant")
         residual[faint & (support >= 2) & ~retained] = 0
     return strokes, residual

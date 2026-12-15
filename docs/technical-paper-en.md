@@ -10,6 +10,18 @@ The original illustration *The pilot and the clockwork swallow* in the README me
 
 The control point count rose from 16,534 to 49,396. We moved a single strand of hair one pixel to the right in CLIP STUDIO PAINT EX 4.1.4, saved the file and compared the coordinates of all 5,997 strokes. Only the 81 points on the selected stroke moved. Results and editing workload depend on line density, resolution and solid fills.
 
+### Adaptive stroke fitting
+
+We used the development build above as the baseline. The new fit looks for sustained gray ridges on white paper with a contrast of at least 18 levels on both sides. When separation splits a thin stroke across layers, the exporter checks that at least 90% of the connected component lies on narrow ridges and that evidence extends beyond halftone dots. Only pixels covered by accepted strokes move out of their original detail layers. Color and overlaps are excluded. The temporary boost used to detect faint ink does not set the exported opacity.
+
+At crossings, the exporter measures the direction and width of four arms outside the junction and checks for ink along each proposed connection. We combined seven width pairs, seven crossing angles and three rotations. The number of cases with exactly two long strokes spanning opposite ends rose from 93 to 147 out of 147. This synthetic test cannot establish the artist’s original pen movements.
+
+The fraction of centerline samples below opacity level 155 and each stroke’s median radius set tolerances for position and width. Bends and tone changes retain points. The exporter tests sparser curves by rendering them. The pilot now has 5,991 strokes and 48,430 points. Before brush rendering, 186,854 pixels overlap the original pen mask and 3,133 lie outside it, giving 75.19% IoU. This metric counts recovered detail outside the pen mask as spill.
+
+We compared full-size vector-only previews saved by CLIP STUDIO PAINT over white against the complete source, thresholding both at luminance 180. IoU changed from 78.31% to 93.47% on the bundled line drawing, 66.92% to 70.22% on the detailed drawing and 44.89% to 44.02% on the pilot. Excess pixels on the line drawing fell from 16,706 to 1,235, while recall fell from 96.93% to 95.12%. Recall on the detailed drawing rose from 72.08% to 73.79%, while mean absolute luminance error grew from 10.95 to 11.53. The source includes fills and shadows retained on separate layers, so these scores also reflect the amount of ink left on raster layers.
+
+The saved pilot on the right in the README includes the raster layers with the original hidden. Moving one strand one pixel to the right changed 79 points. Composite IoU was 95.74%. On the test machine CLIP STUDIO PAINT sometimes stopped responding after writing the file. We verified the saved data before restarting the test instance.
+
 ## v1.0.0 · Separate source layers
 
 Open the original in **Image library**, then enable **Separate source layers**. You can start before tracing. This mode uses the source and reading threshold. Turn it off to export your pen and palette edits.

@@ -42,15 +42,22 @@ To try this with the development build on Windows, open the left image in **Imag
 
 Windows開発版で左の画像を「画像一覧」から開き、「元絵をレイヤー分解」をオンにします。「濃さのしきい値」を **180** にして、元寸（1,122 × 1,402 px）の **.clip** で保存します。クリスタのオブジェクトツールで、左上の雲の下を弧状に走る髪の線を選んでみてください。右はこの線を右に1px動かして保存したファイルの合成プレビューです。元絵は非表示で、黒ベタや細部のラスター層は表示しています。
 
-| Same input / 同じ原稿・設定で比較 | v1.0.0 | Development build / 開発版 |
-| --- | ---: | ---: |
-| Editable strokes / 編集できる線 | 3,485 | 5,997 |
-| Pen-layer ink transferred to strokes / ペン層でベクターに移せた画素の割合 | 53.1% | 76.2% |
-| Vector mask IoU / ベクターだけの描き戻しとペン層の重なり率 | 52.36% | 75.43% |
+| Same input / 同じ原稿・設定で比較 | v1.0.0 | Earlier build / 前の開発版 | Adaptive fit / 自動調整版 |
+| --- | ---: | ---: | ---: |
+| Editable strokes / 編集できる線 | 3,485 | 5,997 | 5,991 |
+| Control points / 制御点 | 16,534 | 49,396 | 48,430 |
+| Pen-layer ink transferred to strokes / ペン層でベクターに移せた画素の割合 | 53.1% | 76.2% | 76.1% |
+| Vector mask IoU / ベクターだけの描き戻しとペン層の重なり率 | 52.36% | 75.43% | 75.19% |
 
-These figures describe this illustration only. Both measures use pen-layer pixels with alpha ≥ 64 out of 255. IoU divides the overlap by the union of the pen mask and the exporter's predicted stroke mask before brush rendering. The saved file retained all 5,997 strokes. Only the selected stroke's 81 points moved.
+These figures describe this illustration only. Both percentages use pen-layer pixels with alpha ≥ 64 out of 255. IoU divides the overlap by the union of the pen mask and the exporter's predicted stroke mask before brush rendering. The earlier build retained all 5,997 strokes after saving. Only the selected stroke’s 81 points moved. With adaptive fitting, all 5,991 strokes survived the same edit. Only the 79 points on the selected strand moved. The right image shows the latter result.
 
-この原稿1枚の実測値です。分解したペン層で不透明度が64以上（0〜255）の画素を対象にしました。重なり率はクリスタのブラシ描画前に、ペン層とベクター線の予測範囲が重なる面積を両者の和集合の面積で割った値です。保存後も5,997本すべてが残り、選んだ1本の制御点81個だけが移動しました。
+この原稿1枚の実測値です。分解したペン層で不透明度が64以上（0〜255）の画素を対象にしました。重なり率はクリスタのブラシ描画前に、ペン層とベクター線の予測範囲が重なる面積を両者の和集合の面積で割った値です。前の開発版では保存後も5,997本すべてが残り、選んだ1本の制御点81個だけが移動しました。自動調整版では5,991本が残り、同じ髪の線の79点だけが移動しました。右の画像は自動調整版の保存結果です。
+
+#### Hairlines and crossings / 細い線と交差の扱い
+
+The Windows development build adjusts stroke width and opacity together. With **Separate source layers** on, it also checks for continuous gray lines split between layers on white paper. A faint line needs contrast on both sides and support along its length. Color, shading and marks that cannot be fitted reliably stay in the raster layers. At a crossing the exporter compares the directions and widths of the four arms and checks the ink between them. It keeps more control points on fine curves and changes of tone, and fewer on straight runs. No extra setting is needed.
+
+Windows開発版では、細線が太く見えすぎないように線幅と不透明度を一緒に調整します。「元絵をレイヤー分解」をオンにすると、白地の薄い線が複数の層に分かれていても、両側との濃淡差と線の続き方から拾い直します。色の付いた部分や広い影、線と判断できない部分はラスターに残ります。交差では4方向の線の向きや太さと、交点を通る線上にインクがあるかを確かめます。制御点は原稿全体の濃淡に応じて、細かく曲がる部分や濃さの変わり目に多く、直線には少なく配置します。追加の設定は不要です。
 
 ### macOS or Linux / macOS・Linuxの手動起動
 
