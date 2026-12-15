@@ -17,6 +17,110 @@ from skimage.draw import line
 
 
 class ClipStrokesTests(unittest.TestCase):
+    def test_multiscale_join_requires_ink_and_consistent_curvature(self):
+        import clip_refine as cr
+        def line(xs, ys):
+            return np.array([[x+.5, y+.5, .5, .65] for x, y in zip(xs, ys)])
+        left = line([3, 6, 10, 14], [12, 12, 12, 12])
+        right = line([18, 21, 25, 30], [12, 12, 12, 12])
+        moved = np.zeros((32, 40), np.uint8)
+        moved[12, 3:31] = 160
+        moved[12, 15:18] = 0
+        ink = moved.copy()
+        ink[12, 15:18] = 84
+        result, claimed = cr.reconnect([left, right], moved, ink)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(claimed.sum(), 3)
+        self.assertAlmostEqual(result[0][:, 3].min(), 84/255)
+        for pattern in ('white', 'wash', 'corner', 'branch', 'parallel', 'crossed'):
+            with self.subTest(pattern=pattern):
+                source, next_line, existing = ink.copy(), right.copy(), moved.copy()
+                if pattern == 'white':
+                    source[12, 16] = 0
+                if pattern == 'wash':
+                    source[4:22, 8:24] = 110
+                if pattern == 'corner':
+                    next_line[:, 1] += [0, 0, 5, 12]
+                if pattern == 'branch':
+                    source[5:23, 16] = 150
+                if pattern == 'parallel':
+                    # Native two-pixel flanks are clear. At half resolution
+                    # a second ridge competes with the proposed bridge.
+                    source[16, 3:31] = 200
+                if pattern == 'crossed':
+                    existing[12, 16] = 140
+                paths, mask = cr.reconnect([left, next_line], existing, source)
+                self.assertEqual(len(paths), 2)
+                self.assertFalse(mask.any())
+
+    def test_brush_response_and_pixel_phase(self):
+        import clip_refine as cr
+        radius = np.array([1., 1., 1., 2.])
+        opacity = np.array([1., 1., .45, 1.])
+        distance = np.array([0., .5, 0., 1.])
+        np.testing.assert_allclose(cr.brush_depth(radius, opacity, distance)*255,
+                                   [192, 127, 102, 223], atol=3)
+
+    def test_fitted_profile_moves_toward_subpixel_ink_and_respects_lower_tone(self):
+        import clip_refine as cr
+        ink = np.zeros((25, 80), np.uint8)
+        ink[11:14, 5:75] = np.array([65, 240, 178])[:, None]
+        lower = np.zeros_like(ink)
+        path = np.array([[x+.5, 12.5, 1.58, .98] for x in range(7, 74, 4)])
+        adjusted = cr.fit_profiles([path], ink, lower)[0]
+        self.assertGreater(adjusted[3:-3, 1].mean(), 12.5)
+        self.assertTrue(np.all(abs(adjusted[:, 1]-12.5) <= .26))
+        lower[13] = 68
+        ink[:] = 0
+        ink[12] = 225
+        path[:, 2:] = [1.05, .9]
+        clean = cr.fit_profiles([path], ink, np.zeros_like(ink))[0]
+        protected = cr.fit_profiles([path], ink, lower)[0]
+        self.assertLess(np.mean(protected[:, 1]+protected[:, 2]),
+                        np.mean(clean[:, 1]+clean[:, 2]))
+        np.testing.assert_array_equal(protected[[0, -1]], path[[0, -1]])
+
+    def test_bridge_only_claims_eligible_pixels_and_respects_cropped_layers(self):
+        import clip_export as ce
+        pen = np.zeros((32, 60, 4), np.uint8)
+        pen[12, 5:45, 3] = 160
+        pen[12, 15:18, 3] = 0
+        layer = dict(left=9, top=9, width=20, height=12, hidden=False, separation='Wash')
+        wash = np.zeros((12, 20, 4), np.uint8)
+        wash[3, 6:9] = [170, 171, 172, 255]
+        wash[7, 7:13] = [90, 120, 150, 177]
+        block = np.zeros_like(wash)
+        records = [({'separation': 'Ink', 'hidden': False}, pen), (layer, wash),
+                   (dict(layer, hidden=True), block), ({'hidden': True}, pen),
+                   ({'hidden': False}, np.full_like(pen, 255))]
+        for hidden, overlap, expected in ((True, False, 2), (False, True, 2), (False, False, 1)):
+            layer['hidden'] = hidden
+            block[3, 7, 3] = 255 if overlap else 0
+            current = list(records)
+            lines, rest = ce.prepare_brush_lines(current)
+            self.assertEqual(len(lines), expected)
+            self.assertFalse(rest.any())
+            self.assertEqual((current[1][1][3, 6:9, 3] == 0).sum(), 3 if expected == 1 else 0)
+            np.testing.assert_array_equal(current[1][1][7], wash[7])
+            under = ce._underpaint(current, rest)
+            self.assertEqual(under[16, 16], 0 if hidden else 98)
+            self.assertFalse(under[0].any())
+
+        wash[3, 9:19] = [160, 161, 161, 255]
+        wash[1:7, 14:20] = [160, 161, 161, 255]
+        current = list(records)
+        lines, _ = ce.prepare_brush_lines(current)
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(current[1][1][3, 6:9, 3].all())
+
+    def test_curved_tip_direction_uses_arc_distance_before_a_hairpin(self):
+        import clip_refine as cr
+        path = np.array([[x, y, .6, .6] for x, y in
+                         [(12, 10), (10, 10), (7, 10), (3, 10), (3, 13), (12, 13), (22, 13)]])
+        direction, _ = cr._endpoint(path)
+        np.testing.assert_allclose(direction, [1., 0.])
+        self.assertIsNone(cr._endpoint(np.vstack((path, path[:1]))))
+
     def test_screen_patterns_and_touching_layer_fragments_remain_raster(self):
         import clip_export as ce
         pen = np.zeros((48, 90, 4), np.uint8)

@@ -34,7 +34,17 @@ The exporter probes both sides along the local normal, shifts the center and rad
 
 For remaining components of 4 to 64 pixels, the exporter fits a segment along the principal axis, then tries the centers of successive cross sections if the segment fails. The prediction must cover at least 85% of the component and stay inside it. Checks for diagonal dot chains and evenly spaced screen cells protect tone. Cross-layer joins have additional length, tone and branching checks. Above 25,000 candidates or 350,000 candidate pixels the extra pass is skipped. It adds at most 12,000 strokes and leaves unclaimed pixels on the raster layers.
 
-In CLIP STUDIO PAINT 4.1.4 the vector-only IoU was 95.50% for monochrome, 83.81% for detailed monochrome and 46.64% for the pilot. Missed pixels on the detailed drawing fell from 23,063 to 19,634 and excess pixels rose from 9,686 to 9,818. The pilot on the right in the README retained 5,525 strokes and 48,692 points. Moving 79 points on one strand one pixel right gave 95.37% composite IoU and a mean absolute luminance error of 6.33.
+In CLIP STUDIO PAINT 4.1.4 the vector-only IoU was 95.50% for monochrome, 83.81% for detailed monochrome and 46.64% for the pilot. Missed pixels on the detailed drawing fell from 23,063 to 19,634 and excess pixels rose from 9,686 to 9,818. The pilot in the local correction test retained 5,525 strokes and 48,692 points. Moving 79 points on one strand one pixel right gave 95.37% composite IoU and a mean absolute luminance error of 6.33.
+
+## Development build · Brush rendering over visible raster layers
+
+This correction applies to separated CLIP exports with visible white paper and a hidden source. We estimate tangent and bend along the arc of a narrow stroke and test a cubic connection at native and half resolution. We reject competing endpoints and marks attached to broad shadows. Only accepted center pixels change layers. The detailed drawing yielded 86 joins.
+
+We measured 600 horizontal strokes in CLIP STUDIO PAINT EX 4.1.4 at antialias level 1 and tabulated ink density against radius, opacity and distance from the center. On 80 held-out lines, the mean absolute error across 270 near-stroke samples was 5.82 on a 0–255 scale. This test does not establish accuracy at corners or with other brushes. For an isolated cross-section, we estimate the fractional displacement and compare rendering errors and excess darkness over the visible raster stack. We limit the center shift to 0.22 pixels and the radius change to −0.08 through +0.11 pixels.
+
+At luminance ≤180 in full-size saved previews, vector-only IoU reached 95.85% on monochrome, 84.53% on detailed monochrome and 46.76% on the pilot. Compared with local correction, monochrome had 463 fewer excess pixels and 192 more missed pixels. Detailed monochrome had 2,075 fewer excess pixels and 448 more missed pixels. All 18 straight and curved lines at nine tones remained visible across all 430 measured columns per line.
+
+The pilot on the right in the README kept 5,520 strokes and 48,700 points. Only the 79 points of one hair strand moved one pixel right. Composite IoU reached 95.54% with mean absolute luminance error 6.15. Excess pixels fell from 19,621 to 18,684 and misses rose from 1,482 to 1,600. Some vector and raster marks still overlap.
 
 ## v1.0.0 · Separate source layers
 

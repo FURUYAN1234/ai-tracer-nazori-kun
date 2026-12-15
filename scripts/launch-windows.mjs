@@ -18,6 +18,7 @@ export const releaseFiles = [
   'start_nazori.bat', 'package.json', 'index.html', 'mcp.cjs', 'png.cjs',
   'scripts/launch-windows.mjs', 'scripts/local-server.mjs', 'scripts/build-public.mjs', 'scripts/web-security.mjs',
   'scripts/clip-backend.mjs', 'scripts/setup-clip.mjs', 'scripts/clip_export.py', 'scripts/clip_strokes.py',
+  'scripts/clip_refine.py',
   'scripts/bootstrap-windows.ps1', 'scripts/setup-windows-runtime.ps1', 'scripts/windows-runtimes.json',
   'scripts/clip-requirements.txt', 'vendor/clipvec/LICENSE', 'vendor/clipvec/UPSTREAM.md',
   ...['__init__.py', 'brush.py', 'container.py', 'document.py', 'raster.py', 'schema.py',

@@ -13,6 +13,7 @@ from packaging.version import Version
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "vendor" / "clipvec")]
 from clip_strokes import FAINT_INK, fine_ridges, paint_path, split_ink
+from clip_refine import fit_profiles, reconnect
 from clipvec.document import ClipDocument
 from clipvec.vector import Point, Stroke
 
@@ -389,15 +390,85 @@ def brush_opacity(line, radii):
     return np.minimum(1., tone*(1+gain))
 
 
-def write_clip(source, destination):
-    with gzip.open(source, "rb") as stream:
-        width, height, records = read_payload(stream)
-    _, ink = records[0]
+def _box(layer, pixels):
+    x, y = layer["left"], layer["top"]
+    h, w = pixels.shape[:2]
+    return np.s_[y:y+h, x:x+w]
+
+
+def _bridge_layers(records, moved, lines, details, residual):
+    """Only single, opaque, neutral marks can change ownership over white."""
+    occupied = (records[0][1][:, :, 3] > 0).astype(np.uint16)
+    for layer, pixels in records[1:-2]:
+        occupied[_box(layer, pixels)] += pixels[:, :, 3] > 0
+    source = moved.copy()
+    eligible = []
+    for index, (layer, pixels) in enumerate(records[1:-2], 1):
+        if layer["hidden"] or layer.get("separation") not in ("Detail", "Wash", "Hatching"):
+            continue
+        box = _box(layer, pixels)
+        take = (occupied[box] == 1) & (pixels[:, :, 3] == 255) & (moved[box] == 0)
+        if not take.any():
+            continue
+        value = 255-np.asarray(Image.fromarray(pixels).convert("L"))
+        support = (pixels[:, :, 3] == 255) & (value >= 36)
+        core = ndi.minimum_filter(support, 5, mode="constant")
+        if core.any():
+            take &= ~ndi.binary_propagation(core, mask=support, structure=np.ones((3, 3)))
+        take &= (value >= 36) & (value <= 190)
+        take[take] = np.ptp(pixels[:, :, :3][take], axis=1) <= 4
+        if take.any():
+            source[box][take] = value[take]
+            eligible.append((index, box, take))
+    if not eligible:
+        return lines
+    lines, added = reconnect(lines, moved, source)
+    moved[added] = source[added]
+    residual[added] = 0
+    for index, box, take in eligible:
+        take &= added[box]
+        if take.any():
+            details.append((index, box, take))
+    return lines
+
+
+def _underpaint(records, residual):
+    """Darkness of the visible, retained raster stack over white paper."""
+    under = np.zeros_like(residual)
+    for layer, pixels in reversed(records[1:-2]):
+        if layer["hidden"]:
+            continue
+        dest = under[_box(layer, pixels)]
+        gray = np.asarray(Image.fromarray(pixels).convert("L"))
+        # Process in strips so a native-size wash needs no full float canvas.
+        for y in range(0, len(dest), 128):
+            rows = slice(y, y+128)
+            a = pixels[rows, :, 3].astype(np.uint16)
+            dest[rows] = ((255-gray[rows])*a+dest[rows]*(255-a)+127)//255
+    for y in range(0, len(under), 128):
+        rows = slice(y, y+128)
+        a = residual[rows].astype(np.uint16)
+        under[rows] = a+(under[rows]*(255-a)+127)//255
+    return under
+
+
+def prepare_brush_lines(records):
+    meta, ink = records[0]
     alpha, details = detail_ink(records)
     lines, residual = split_ink(alpha, pen=ink[:, :, 3])
     lines.extend(residual_accents(records, alpha, residual, details))
-    # Commit only pixels actually claimed by an accepted stroke. The
-    # original ink mask remains the denominator of the coverage header.
+    refine = (lines and meta.get("separation") == "Ink" and not meta["hidden"]
+              and records[-2][0]["hidden"] and not records[-1][0]["hidden"]
+              and np.all(records[-1][1] == 255))
+    if refine:
+        moved = np.where(residual == 0, alpha, 0)
+        for index, box, take in details:
+            selected = take & (residual[box] == 0)
+            if selected.any():
+                gray = np.asarray(Image.fromarray(records[index][1]).convert("L"))
+                moved[box][selected] = 255-gray[selected]
+        lines = _bridge_layers(records, moved, lines, details, residual)
+    # Commit only pixels actually claimed by an accepted stroke.
     for index, box, take in details:
         take &= residual[box] == 0
         if take.any():
@@ -406,6 +477,20 @@ def write_clip(source, destination):
             pixels[:, :, 3][take] = 0
             records[index] = (layer, pixels)
     residual[ink[:, :, 3] == 0] = 0
+    for line in lines:
+        radii = brush_radii(line)
+        line[:, 3] = brush_opacity(line, radii)
+        line[:, 2] = radii
+    if refine:
+        lines = fit_profiles(lines, moved, _underpaint(records, residual))
+    return lines, residual
+
+
+def write_clip(source, destination):
+    with gzip.open(source, "rb") as stream:
+        width, height, records = read_payload(stream)
+    _, ink = records[0]
+    lines, residual = prepare_brush_lines(records)
     document = ClipDocument.new(width, height)
     original_vector = document.vector_layers()[0]
     document.set_layer_props(original_vector.layer_id, name="ペン線（ベクター）",
@@ -413,10 +498,9 @@ def write_clip(source, destination):
     brush = document.default_brush_id()
     strokes = []
     for line in lines:
-        radii = brush_radii(line)
-        radius = float(max(radii))
+        radius = float(max(line[:, 2]))
         points = [Point(float(x), float(y), width=float(r / radius), opacity=float(opacity))
-                  for (x, y, _, _), r, opacity in zip(line, radii, brush_opacity(line, radii))]
+                  for x, y, r, opacity in line]
         strokes.append(Stroke(points, color=(0, 0, 0), radius=radius, brush_id=brush))
     document.set_strokes(original_vector.layer_id, strokes)
     document.con.execute("update BrushStyle set AntiAlias=?", (1,))
