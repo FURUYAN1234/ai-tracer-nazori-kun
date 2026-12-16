@@ -72,6 +72,16 @@ At full size and luminance 180 or below, previews saved by CLIP STUDIO PAINT EX 
 
 All 18 pencil strokes at nine tones covered all 430 sampled columns. Applying the correction indiscriminately reduced pencil IoU to 66.500%. Protecting uniform faint strokes brought it to 86.033%. On two color composites the mean absolute error across RGB channels dropped from 1.178 to 1.136 and from 1.000 to 0.962. These results depend on the artwork and the evaluation threshold.
 
+## Development build · Learning brush response and reconnecting strokes
+
+A 13×13 local mean sets the last contrast threshold for residual lines. This pass excludes screen dots and candidates next to existing ink. The exporter links chains with compatible tangents, curvature and intervening ink. Ambiguous endpoints and cycles stay separate. Stroke order remains an estimate.
+
+We saved the earlier pilot export in CLIP STUDIO PAINT EX 4.1.4 with only black vectors visible. After excluding the neighborhood of wide marks, 162,342 pixels supplied the residuals for five iterations of robust ridge regression. The features include radius, opacity, distance, angle and control point spacing. To reproduce the fit, pass the CLIP document with its full-size preview to tools/fit_clip_response.py. For eligible pixels on the held-out monochrome, detailed and pencil drawings, mean absolute tone error changed from 15.36 to 11.64, 15.43 to 11.37 and 11.00 to 9.07. Pencil threshold errors rose from 56 to 112 pixels. Nearly uniform pale lines are protected from geometric correction.
+
+We render the unchanged, strong, weak and locally combined candidates and compare both vectors and the composite. The native score is supplemented by 2×2 ink sums and up to 120,000 isolated edge probes at double scale. Doubling the coordinates and radii in CLIP STUDIO PAINT gave crop IoU changes of 90.94% → 90.64%, 70.82% → 71.18%, 73.74% → 72.36% for monochrome, detailed and pilot respectively. The reference is a bilinear enlargement of the source. An independent high-resolution master was unavailable.
+
+At full size, vector-only IoU was 96.901%, 89.291% and 46.731% in the same order. The edited pilot composite reached 96.719%, with 2,131 missed and 12,579 excess pixels. RGB mean absolute errors on two color composites changed as follows, 1.136 → 1.147, 0.962 → 0.969. Results depend on the artwork, brush and software version.
+
 ## v1.0.0 · Separate source layers
 
 Open the original in **Image library**, then enable **Separate source layers**. You can start before tracing. This mode uses the source and reading threshold. Turn it off to export your pen and palette edits.

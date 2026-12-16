@@ -17,6 +17,87 @@ from skimage.draw import line
 
 
 class ClipStrokesTests(unittest.TestCase):
+    def test_training_requires_visible_black_vectors_and_empty_other_layers(self):
+        from clipvec.vector import Point, Stroke
+        from importlib.util import module_from_spec, spec_from_file_location
+        path = Path(__file__).resolve().parents[1] / "tools" / "fit_clip_response.py"
+        spec = spec_from_file_location("fit_clip_response", path)
+        trainer = module_from_spec(spec)
+        spec.loader.exec_module(trainer)
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "sample.clip"
+            for visible, color, msg in [(False, (0, 0, 0), "visible black"),
+                                        (True, (10, 20, 30), "visible black"),
+                                        (True, (0, 0, 0), "Hide all artwork")]:
+                with self.subTest(visible=visible, color=color):
+                    doc = ClipDocument.new(36, 36)
+                    layer = doc.vector_layers()[0].layer_id
+                    doc.set_strokes(layer, [Stroke([Point(8., 8.), Point(22., 20.)],
+                                                   color=color, radius=1., brush_id=doc.default_brush_id())])
+                    doc.set_layer_props(layer, visible=visible)
+                    doc.add_raster_layer("Layer 1", np.full((36, 36, 4), 255, np.uint8))
+                    doc.save(str(file))
+                    with self.assertRaisesRegex(ValueError, msg):
+                        trainer.contacts(file)
+
+    def test_multiple_gaps_restore_one_stroke_in_either_direction(self):
+        import clip_refine as cr
+        moved = np.zeros((35, 80), np.uint8)
+        lines = []
+        for x in [6, 20, 34, 48]:
+            moved[14, x:x+11] = 150
+            lines.append(np.array([[k+.5, 14.5, .5, .6] for k in (x, x+4, x+7, x+10)]))
+        source = moved.copy()
+        source[14, 6:59] = np.maximum(source[14, 6:59], 76)
+        result, claimed = cr.reconnect([lines[1][::-1], lines[3], lines[2], lines[0]], moved, source)
+        self.assertEqual(len(result), 1)
+        np.testing.assert_array_equal(claimed, (source > 0) & (moved == 0))
+        self.assertTrue((np.diff(result[0][:, 0]) > 0).all() or
+                        (np.diff(result[0][:, 0]) < 0).all())
+        source[14, 32] = 0
+        result, claimed = cr.reconnect(lines, moved, source)
+        self.assertEqual(len(result), 2)
+        self.assertFalse(claimed[:, 31:34].any())
+
+    def test_local_contrast_preserves_ambiguous_wash_and_screen(self):
+        import clip_export as ce
+        pen = np.zeros((50, 60, 4), np.uint8)
+        for kind, shade, count in [('Wash', 0, 1), ('Wash', 48, 0), ('Dots', 0, 0)]:
+            with self.subTest(kind=kind, shade=shade):
+                layer = pen.copy()
+                for x, level in enumerate([38, 52, 60, 65, 69, 71, 68, 62, 54, 40], 10):
+                    layer[23, x] = [255-level]*3+[255]
+                records = [({}, pen), (dict(left=0, top=0, hidden=False, separation=kind), layer),
+                           ({"hidden": True}, pen), ({"hidden": False}, np.full_like(pen, 255))]
+                moved = np.zeros(pen.shape[:2], np.uint8)
+                lower = np.full_like(moved, shade)
+                lower[23, 10:20] = 255-layer[23, 10:20, 0]
+                paths, _ = ce.residual_ridges(records, moved.copy(), moved, moved > 0, lower)
+                self.assertEqual(len(paths), count)
+                self.assertEqual(np.count_nonzero(moved), 10*count)
+                self.assertEqual(np.count_nonzero(records[1][1][:, :, 3]), 10*(1-count))
+
+    def test_learned_brush_is_bounded_and_scale_probes_do_not_wrap_rows(self):
+        import clip_refine as cr
+        radius = np.linspace(.35, 3.5, 101)
+        tone = np.linspace(.1, 1., 101)
+        dist = radius*.7
+        base = cr._spline_depth(radius, tone, dist)
+        pred = cr._learned_depth(radius, tone, dist, tone, tone)
+        self.assertTrue(np.isfinite(pred).all() and np.all((pred >= 0) & (pred < 1)))
+        self.assertTrue(np.allclose(base[tone < .29], pred[tone < .29]))
+        self.assertGreater(np.max(abs(pred-base)), .001)
+        self.assertLessEqual(np.max(abs(pred-base)), .100001)
+        ink = np.zeros((5, 5), np.uint8)
+        ink[0, 0] = ink[1, 0] = ink[0, 2] = 180
+        pos = np.array([1, 4, 6])
+        ref = np.tile([0., 0., 1., .7], (3, 1))
+        cells, probes, sx, sy, zoom = cr._scale_samples(
+            pos, np.arange(3), np.array([.5, -.5, .5]), np.zeros(3), ref, ink)
+        np.testing.assert_array_equal(cells, [0, 1, 0])
+        np.testing.assert_array_equal(probes, [0, 2])
+        np.testing.assert_allclose(zoom, 90/255)
+
     def test_joint_fit_keeps_caps_and_responds_to_shared_ink(self):
         import clip_refine as cr
         ink = np.zeros((26, 68), np.uint8)

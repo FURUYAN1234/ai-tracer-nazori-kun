@@ -781,7 +781,7 @@ def _residual_plane(records, residual, moved, protected):
     return plane, layers, dots
 
 
-def _ridge_section(yx, plane, labels):
+def _ridge_section(yx, plane, labels, minimum=75):
     # Compare the two flanks of a ridge along the dominant normal axis.
     # Using the local tangent also covers steep, diagonal and curved cuts.
     xy = yx[:, ::-1].astype(float)+.5
@@ -802,7 +802,7 @@ def _ridge_section(yx, plane, labels):
     if np.any(profile[:, 1]+15 < np.minimum(profile[:, 0], profile[:, 2])):
         return None
     peak = profile.max(1)
-    strong = peak >= 75
+    strong = peak >= minimum
     if (strong.sum() < 2 or strong.mean() < .32 or peak.max() > 205
             or _periodic_dips(peak) or np.any(abs(np.diff(peak)) > 95)):
         return None
@@ -810,7 +810,8 @@ def _ridge_section(yx, plane, labels):
     offset = (weights[:, 2]-weights[:, 0])/np.maximum(1., weights.sum(1))
     offset = offset.clip(-.68, .68)
     xy[np.arange(len(xy)), axis] += offset
-    width = (profile >= 75).sum(1)*abs(normal[np.arange(len(xy)), axis])
+    width = (profile >= np.asarray(minimum).reshape(-1, 1)).sum(1)
+    width = width*abs(normal[np.arange(len(xy)), axis])
     radius = np.interp(width, [0., 1., 2., 3.], [.72, .85, 1.24, 1.6])
     tone = np.minimum(1., peak/255.*1.17)
     return np.column_stack((xy, radius, tone))
@@ -842,14 +843,25 @@ def _screen_cells(boxes):
     return excluded
 
 
+def _local_cut(plane, moved, lower):
+    """Require a larger contrast in shadow or in a busy neighbourhood."""
+    darkness = np.maximum(plane if lower is None else lower, moved)
+    background = ndi.uniform_filter(darkness, size=13, mode="reflect")
+    return np.minimum(background, 54)+30
+
+
 def residual_ridges(records, residual, moved, protected, lower=None):
     """Recover anti-aliased strokes crossing layer boundaries at several contrasts."""
     plane, layers, dots = _residual_plane(records, residual, moved, protected)
     claimed = np.zeros_like(plane, bool)
     lines = []
-    near = ndi.maximum_filter(moved, 3, mode="constant") >= 64
-    for cut in (48, 36, 68):
-        mask = (plane >= cut) & ~claimed
+    for cut in (48, 36, 68, None):
+        near = ndi.maximum_filter(moved, 3, mode="constant") >= 64
+        adaptive = cut is None
+        limit = _local_cut(plane, moved, lower) if adaptive else cut
+        mask = (plane >= limit) & ~claimed
+        if adaptive:
+            mask &= ~dots
         if not mask.any() or np.count_nonzero(mask) > 450000:
             continue
         # Corner contact alone is not evidence that screen dots form a stroke.
@@ -861,7 +873,8 @@ def residual_ridges(records, residual, moved, protected, lower=None):
         # separate local ridges that meet only through a pale background.
         labels, n = ndi.label(mask, structure=np.ones((3, 3)))
         size = np.bincount(labels.ravel(), minlength=n+1)
-        hits = np.bincount(labels[(plane >= 75) & ~near], minlength=n+1)
+        minimum = limit+18 if adaptive else 75
+        hits = np.bincount(labels[(plane >= minimum) & ~near], minlength=n+1)
         keep = (size >= 5) & (size <= 260) & (hits >= 2)
         keep[0] = False
         if not keep.any() or keep.sum() > 22000 or size[keep].sum() > 220000:
@@ -901,7 +914,9 @@ def residual_ridges(records, residual, moved, protected, lower=None):
             y, x = yx.T
             if near[y, x].mean() > .45 or claimed[y, x].any():
                 continue
-            stroke = _ridge_section(yx, plane, labels)
+            if adaptive and (len(path) < 6 or near[y, x].any()):
+                continue
+            stroke = _ridge_section(yx, plane, labels, minimum[y, x] if adaptive else 75)
             if stroke is None:
                 continue
             footprint = stroke.copy()
@@ -912,8 +927,13 @@ def residual_ridges(records, residual, moved, protected, lower=None):
             if (np.any(outside & ((plane[area] < 30) | claimed[area] | (labels[area] > 0)))
                     or outside.sum() > paint.sum()*.18):
                 continue
-            take = paint & owned
-            if np.count_nonzero(take & (plane[area] >= 75) & ~near[area]) < 2:
+            # The fringe has a single neutral owner too. Never leave its
+            # original ink beneath the new footprint or consume nearby dots.
+            if (outside & dots[area]).any():
+                continue
+            take = paint
+            threshold = minimum[area] if adaptive else 75
+            if np.count_nonzero(take & (plane[area] >= threshold) & ~near[area]) < 2:
                 continue
             claimed[area] |= take
             moved[area][take] = plane[area][take]

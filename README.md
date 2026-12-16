@@ -42,12 +42,12 @@ To try this with the development build on Windows, open the left image in **Imag
 
 Windows開発版で左の画像を「画像一覧」から開き、「元絵をレイヤー分解」をオンにします。「濃さのしきい値」を **180** にして、元寸（1,122 × 1,402 px）の **.clip** で保存します。クリスタのオブジェクトツールで、左上の雲の下を弧状に走る髪の線を選んでみてください。右はこの線を右に1px動かして保存したファイルの合成プレビューです。元絵は非表示で、黒ベタや細部のラスター層は表示しています。
 
-| Same input / 同じ原稿・設定で比較 | v1.0.0 | Earlier build / 前の開発版 | Adaptive fit / 自動調整版 | Recovered fragments / 線片回収版 | Local correction / 局所補正版 | Brush correction / ブラシ補正版 | Faint strokes / 淡線回収版 | Adaptive correction / 適応補正版 | Joint fit / 輪郭・重なり補正 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Editable strokes / 編集できる線 | 3,485 | 5,997 | 5,991 | 5,496 | 5,525 | 5,520 | 5,529 | 5,638 | 5,745 |
-| Control points / 制御点 | 16,534 | 49,396 | 48,430 | 48,672 | 48,692 | 48,700 | 48,777 | 52,276 | 52,925 |
-| Pen-layer ink transferred to strokes / ペン層でベクターに移せた画素の割合 | 53.1% | 76.2% | 76.1% | 77.1% | 77.8% | 77.8% | 77.8% | 77.9% | 78.0% |
-| Vector mask IoU / ベクターだけの描き戻しとペン層の重なり率 | 52.36% | 75.43% | 75.19% | 73.65% | 74.23% | 74.23% | 74.22% | 74.15% | 74.08% |
+| Same input / 同じ原稿・設定で比較 | v1.0.0 | Earlier build / 前の開発版 | Adaptive fit / 自動調整版 | Recovered fragments / 線片回収版 | Local correction / 局所補正版 | Brush correction / ブラシ補正版 | Faint strokes / 淡線回収版 | Adaptive correction / 適応補正版 | Joint fit / 輪郭・重なり補正 | Learned response / 実測学習版 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Editable strokes / 編集できる線 | 3,485 | 5,997 | 5,991 | 5,496 | 5,525 | 5,520 | 5,529 | 5,638 | 5,745 | 5,745 |
+| Control points / 制御点 | 16,534 | 49,396 | 48,430 | 48,672 | 48,692 | 48,700 | 48,777 | 52,276 | 52,925 | 52,914 |
+| Pen-layer ink transferred to strokes / ペン層でベクターに移せた画素の割合 | 53.1% | 76.2% | 76.1% | 77.1% | 77.8% | 77.8% | 77.8% | 77.9% | 78.0% | 78.0% |
+| Vector mask IoU / ベクターだけの描き戻しとペン層の重なり率 | 52.36% | 75.43% | 75.19% | 73.65% | 74.23% | 74.23% | 74.22% | 74.15% | 74.08% | 74.08% |
 
 These figures describe this illustration only. Both percentages use pen-layer pixels with alpha ≥ 64 out of 255. IoU divides the overlap by the union of the pen mask and the exporter's predicted stroke mask before brush rendering. The earlier build retained all 5,997 strokes after saving. Only the selected stroke’s 81 points moved. With adaptive fitting, all 5,991 strokes survived the same edit. Only the 79 points on the selected strand moved. We also tested fragment recovery. All 5,496 strokes survived, and only the same 79 points moved.
 
@@ -63,12 +63,12 @@ When layer separation puts a few pixels of a line in Hatching or Detail, the exp
 
 レイヤー分解で線の一部が「ハッチング」や「保留・細部」に分かれたときは、短い線片もペン線と合わせて判定します。RGBの最大値と最小値の差が4以内なら、わずかな色味があっても黒の濃淡で表すことがあります。層が重なる部分や、広い塗りから続く影の先端は元の層に残します。
 
-| CLIP STUDIO PAINT EX 4.1.4 · Full-size IoU / 原寸で元絵と重なる割合 | Adaptive fit / 自動調整版 | Recovered fragments / 線片回収版 | Local correction / 局所補正版 | Brush correction / ブラシ補正版 | Faint strokes / 淡線回収版 | Adaptive correction / 適応補正版 | Joint fit / 輪郭・重なり補正 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Monochrome, vectors only / 白黒線画・ベクターのみ | 93.47% | 95.25% | 95.50% | 95.85% | 95.85% | 95.88% | 96.92% |
-| Detailed monochrome, vectors only / 細密原稿・ベクターのみ | 70.22% | 81.99% | 83.81% | 84.53% | 85.12% | 86.50% | 88.81% |
-| Pilot, vectors only / 飛行士・ベクターのみ | 44.02% | 46.24% | 46.64% | 46.76% | 46.77% | 46.86% | 47.26% |
-| Pilot after edit, composite / 飛行士・編集後の合成 | 95.74% | 95.46% | 95.37% | 95.54% | 95.53% | 95.59% | 96.57% |
+| CLIP STUDIO PAINT EX 4.1.4 · Full-size IoU / 原寸で元絵と重なる割合 | Adaptive fit / 自動調整版 | Recovered fragments / 線片回収版 | Local correction / 局所補正版 | Brush correction / ブラシ補正版 | Faint strokes / 淡線回収版 | Adaptive correction / 適応補正版 | Joint fit / 輪郭・重なり補正 | Learned response / 実測学習版 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Monochrome, vectors only / 白黒線画・ベクターのみ | 93.47% | 95.25% | 95.50% | 95.85% | 95.85% | 95.88% | 96.92% | 96.90% |
+| Detailed monochrome, vectors only / 細密原稿・ベクターのみ | 70.22% | 81.99% | 83.81% | 84.53% | 85.12% | 86.50% | 88.81% | 89.29% |
+| Pilot, vectors only / 飛行士・ベクターのみ | 44.02% | 46.24% | 46.64% | 46.76% | 46.77% | 46.86% | 47.26% | 46.73% |
+| Pilot after edit, composite / 飛行士・編集後の合成 | 95.74% | 95.46% | 95.37% | 95.54% | 95.53% | 95.59% | 96.57% | 96.72% |
 
 This comparison uses the entire source and the saved preview on white, counting pixels at luminance 180 or below. The pen-only metric above counts recovered marks outside the pen layer as excess. With fragment recovery, all three vector previews matched more of the source, while the edited pilot composite lost 0.28 percentage points.
 
@@ -92,9 +92,19 @@ We tested the adaptive correction build in CLIP STUDIO PAINT. On white paper, it
 
 #### Joint fit / 輪郭と線の重なりを補正
 
-The right image shows the edited pilot saved in CLIP STUDIO PAINT. The exporter checks for faint strokes across layers at three contrast levels, then adjusts neighboring strokes together. The edited file kept 5,745 strokes and 52,925 control points. Only the 86 points on one strand moved. The composite had 5,247 fewer excess pixels and 627 more missed pixels than the adaptive correction build. The pen mask alone lost 0.07 percentage points of overlap before brush rendering.
+We saved the edited pilot in CLIP STUDIO PAINT. The exporter checks for faint strokes across layers at three contrast levels, then adjusts neighboring strokes together. The edited file kept 5,745 strokes and 52,925 control points. Only the 86 points on one strand moved. The composite had 5,247 fewer excess pixels and 627 more missed pixels than the adaptive correction build. The pen mask alone lost 0.07 percentage points of overlap before brush rendering.
 
-右は今回の補正を使い、クリスタで編集・保存した飛行士です。分解した層に残る細線を3段階の濃さで調べ、隣り合う線の重なりを見ながら位置・幅・濃度を調整します。保存後も5,745本と52,925点が残り、選んだ髪の1本の86点だけが動きました。適応補正版と比べ、合成後のはみ出しは5,247画素減り、取りこぼしは627画素増えました。ブラシ描画前のペン層単独の重なり率は0.07ポイント下がりました。
+輪郭・重なり補正版の飛行士もクリスタで編集・保存しました。分解した層に残る細線を3段階の濃さで調べ、隣り合う線の重なりを見ながら位置・幅・濃度を調整します。保存後も5,745本と52,925点が残り、選んだ髪の1本の86点だけが動きました。適応補正版と比べ、合成後のはみ出しは5,247画素減り、取りこぼしは627画素増えました。ブラシ描画前のペン層単独の重なり率は0.07ポイント下がりました。
+
+#### Brush response measured in CLIP STUDIO PAINT / クリスタの実描画から学習した補正
+
+The right image shows the original pilot drawing after editing and saving the new export in CLIP STUDIO PAINT EX 4.1.4. The file retained 5,745 strokes and 52,914 control points. Moving a single strand one pixel to the right changed only its 86 points. Use the existing layer separation and CLIP export on white paper with the source hidden. The exporter checks local contrast, joins supported fragments and compares the predicted ink at several scales. Its 23 fixed coefficients come from an earlier export of this pilot. No training or network connection is needed for this correction.
+
+右はオリジナルの飛行士を実測学習版で出力し、クリスタEX 4.1.4で編集・保存した画像です。5,745本・52,914点を保ち、髪の線1本を右に1画素動かすと、その線の86点だけが移動しました。従来どおりレイヤー分解を使い、白い用紙で元絵を非表示にしてCLIP保存します。周囲との濃度差で薄い線を拾い、線の続きが判別できる断片をつなぎ、複数の倍率で描画のずれを比べます。補正には旧版の飛行士で学習した23個の固定係数を使います。利用時の追加学習や外部通信は不要です。
+
+The monochrome and detailed drawings were excluded from fitting. At luminance ≤180, the detailed drawing had 13,564 missed and 5,453 excess pixels, compared with 14,382 and 5,495 in the joint fit. The pilot is a training example. Its composite includes raster shading.
+
+白黒と細密の原稿は学習に使っていません。輝度180以下を線とすると、細密の取りこぼしは前版の14,382画素から13,564画素、はみ出しは5,495画素から5,453画素になりました。飛行士は学習に使った作例です。合成結果にはラスターの陰影が含まれます。
 
 ### macOS or Linux / macOS・Linuxの手動起動
 

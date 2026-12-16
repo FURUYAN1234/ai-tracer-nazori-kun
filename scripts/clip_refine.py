@@ -325,6 +325,77 @@ def _spline_depth(r, opacity, distance):
     return np.minimum(.999, d*(1+gain+.08*core+.13*fine))
 
 
+# Robust ridge fit to single-stroke contacts in a saved EX 4.1.4 preview.
+# See tools/fit_clip_response.py for the calibration procedure.
+_RESPONSE_COEFS = (
+    0.4521772, 0.5169617, 0.3388492, -0.5022546, -0.3643693, 0.2890754,
+    -0.0483814, 0.1793119, 0.2280034, -0.2013841, -0.2297096, -0.4504112,
+    0.2129895, -0.0617487, -0.0803817, 0.0405783, -0.635441, -0.5412849,
+    -0.2368187, 0.2821974, -0.0208287, -0.227764, 0.2041894,
+)
+
+
+def _response_features(r, opacity, distance, depth, angle, spacing):
+    # Predict residual ink, conditional on an existing brush contact.
+    # Gating keeps zero coverage and fully opaque centres fixed.
+    weight = depth*(1.-depth)
+    rim = np.clip((r-distance)*1.6-.8, -1., 1.)
+    fine = np.clip((1.35-r)*2., -.5, 1.)
+    pale = 1.-opacity
+    yield weight
+    for feature in (rim, fine, pale, rim*rim, fine*fine, pale*pale,
+                    rim*fine, rim*pale, fine*pale, rim*fine*pale, depth,
+                    angle, angle*rim, angle*fine, angle*pale, spacing, spacing*rim,
+                    spacing*fine, spacing*pale, angle*spacing, angle**2, spacing**2):
+        yield weight*feature
+
+
+def _learned_depth(r, opacity, distance, angle, spacing):
+    # Limit simultaneous feature products on dense, full-size pages.
+    if r.size > 65536:
+        result = np.empty(r.shape, dtype=float)
+        for start in range(0, r.size, 65536):
+            part = slice(start, start+65536)
+            result[part] = _learned_depth(r[part], opacity[part], distance[part],
+                                          angle[part], spacing[part])
+        return result
+    depth = _spline_depth(r, opacity, distance)
+    features = _response_features(r, opacity, distance, depth, angle, spacing)
+    correction = sum(c*f for c, f in zip(_RESPONSE_COEFS, features))
+    safe = (r >= .8) & (r <= 3.1) & (opacity >= .29) & (depth > .01)
+    return np.clip(depth+np.where(safe, correction.clip(-.10, .10), 0.), 0., .999)
+
+
+def _scale_samples(positions, group, x, y, ref, ink, lower=None):
+    """Bounded half-scale cells and 2x edge probes, without a 2x page."""
+    h, w = ink.shape
+    row, col = np.divmod(positions, w)
+    cells = (row//2)*((w+1)//2)+col//2
+    coarse = np.unique(cells, return_inverse=True)[1].ravel()
+    # Bisect an edge towards its centre. Only isolated ink is measurable
+    # here. Crossings and end caps still use the joint native image.
+    single = np.bincount(group)[group] == 1
+    take = np.flatnonzero(single & (ref[:, 2] <= 1.55) & (ref[:, 3] >= .3)
+                          & (abs(np.hypot(x, y)-ref[:, 2]+.42) < .52))
+    take = take[::max(1, (len(take)+119999)//120000)]
+    vertical = abs(y[take]) > abs(x[take])
+    sx = np.where(vertical, 0, -np.sign(x[take])).astype(int)
+    sy = np.where(vertical, -np.sign(y[take]), 0).astype(int)
+    j = group[take]
+    tx, ty = col[j]+sx, row[j]+sy
+    valid = (tx >= 0) & (ty >= 0) & (tx < w) & (ty < h)
+    a = ink[row[j], col[j]].astype(float)
+    b = ink[ty.clip(0, h-1), tx.clip(0, w-1)].astype(float)
+    ok = valid & (b-a >= 26)
+    if lower is not None:
+        # Do not interpret another line or retained raster as the centre.
+        adjacent = ty.clip(0, h-1)*w+tx.clip(0, w-1)
+        idx = np.searchsorted(positions, adjacent).clip(max=len(positions)-1)
+        ok &= (positions[idx] == adjacent) & (np.bincount(group)[idx] == 1)
+        ok &= (lower.ravel()[positions[j]] == 0) & (lower.ravel()[adjacent] == 0)
+    return coarse, take[ok], sx[ok]*.5, sy[ok]*.5, (a[ok]+b[ok])/510.
+
+
 def balance_strokes(lines, ink, lower, edge, passes=None):
     """Fit neighbouring editable strokes against one shared raster prediction."""
     if not lines or (passes is not None and passes < 1):
@@ -350,7 +421,7 @@ def balance_strokes(lines, ink, lower, edge, passes=None):
     below = lower.ravel()[positions]/255.
     source = below+(1-below)*target
     # Retained ink is evidence of the contour, not a second opacity target.
-    outline = np.maximum(target, np.minimum(fringe, .43))
+    outline = np.maximum(target, np.minimum(fringe, .43)*(1-below))
     # Smooth ink membership near threshold so that gradients can move an
     # edge by a fraction of a pixel without toggling the entire profile.
     def band(a):
@@ -358,18 +429,34 @@ def balance_strokes(lines, ink, lower, edge, passes=None):
     wanted = band(outline)
     combined = band(source)
     ref = original[i]+u[:, None]*(original[i+1]-original[i])
+    delta = original[i+1, :2]-original[i, :2]
+    length = np.hypot(delta[:, 0], delta[:, 1])
+    angle = abs(2*delta[:, 0]*delta[:, 1])/np.maximum(length**2, 1e-8)
+    spacing = np.clip((length-1.)/3., -.3, 1.)
+    cells, probes, sx, sy, enlarged = _scale_samples(positions, group, x, y, ref, ink, lower)
+
     def predict(points):
         step = points-original
         dx, dy, dr, do = (step[i]+u[:, None]*(step[i+1]-step[i])).T
-        distance = np.hypot(x-dx, y-dy)
-        depth = _spline_depth(ref[:, 2]+dr, ref[:, 3]+do, distance)
+        xx, yy = x-dx, y-dy
+        distance = np.hypot(xx, yy)
+        radius, opacity = ref[:, 2]+dr, ref[:, 3]+do
+        depth = _learned_depth(radius, opacity, distance, angle, spacing)
         # In optical density, contributions of separate strokes add.
         trans = np.exp(np.bincount(group, weights=np.log1p(-depth)))
         vector = 1-trans
         full = below+(1-below)*vector
         loss = (abs(vector-target)+.88*abs(band(vector)-wanted)
                 +.55*abs(full-source)+.37*abs(band(full)-combined))
-        return loss.sum(), vector, depth, distance, trans
+        # Compare integrated ink at half scale and actual doubled brush
+        # radii at half-pixel offsets. The high-resolution target is an
+        # interpolation, so native measurements carry more weight.
+        coarse = np.bincount(cells, weights=source-full)*.25
+        dist2 = np.hypot(xx[probes]+sx, yy[probes]+sy)*2.
+        zoom = enlarged-_spline_depth(radius[probes]*2., opacity[probes], dist2)
+        score = loss.sum()+.48*abs(coarse).sum()+.20*abs(zoom).sum()
+        return score, vector, depth, distance, trans, coarse, zoom, loss
+
     def project(value):
         return (np.bincount(i, weights=(1-u)*value, minlength=len(original))
                 + np.bincount(i+1, weights=u*value, minlength=len(original)))
@@ -394,16 +481,23 @@ def balance_strokes(lines, ink, lower, edge, passes=None):
         broad = ndi.maximum_filter(broad, 7, mode="constant")
         eligible &= ~broad[rows, cols]
     eligible[start] = eligible[ends-1] = False
+    retained = ndi.maximum_filter(lower, 3, mode="constant")[rows, cols]
+    keep_width = (retained >= 75) & (original[:, 2] <= 1.15)
+    # Attribute the joint pixel residual to its adjacent control points.
+    share = 1./np.bincount(group)[group]
     for _ in range(passes):
-        cost, vector, depth, distance, trans = state
+        cost, vector, depth, distance, trans, coarse, zoom, loss = state
         # Fit opposing edges through a signed normal displacement and a
         # shared radius change. Downweight the ink covered by other lines.
         full = below+(1-below)*vector
         error = .36*(target-vector)+.18*(wanted-band(vector))
         error += .09*(source-full)*(1-below)
-        # Give weak edge pixels a little margin against brush quantization.
-        error += .032*((outline >= 75/255.) & (vector < .36))
+        # Propose a stronger step only on missing or marginal contours.
+        # The bounded update must still improve the joint render score.
+        error += .60*((outline >= 75/255.) & (full < .36))*(1-below)
         error += .11*(combined-band(full))*(1-below)
+        error += .08*coarse[cells]*(1-below)
+        error[group[probes]] += .045*zoom
         other = trans[group]/(1-depth)
         edge_weight = np.clip(1.25-abs(distance-ref[:, 2]+.44)*1.45, 0., 1.)*other
         mass = .34+project(edge_weight)
@@ -422,14 +516,28 @@ def balance_strokes(lines, ink, lower, edge, passes=None):
         direction[~eligible] = 0.
         limits = np.array([.24, .24, .145, .105])
         winner = None
+        local = project(loss[group]*share)
+        mixed = points.copy()
         for strength in (1.25, .55):
             delta = np.clip(points-original+direction*strength, -limits, limits)
             candidate = original+delta
             candidate[:, 2] = np.maximum(candidate[:, 2], np.minimum(original[:, 2], .8))
             candidate[:, 3] = np.minimum(candidate[:, 3], 1.)
+            candidate[keep_width, 2] = np.minimum(candidate[keep_width, 2], original[keep_width, 2])
             trial = predict(candidate)
+            # A whole-page improvement can conceal a worse local fit.
+            error_at_point = project(trial[-1][group]*share)
+            improve = eligible & (error_at_point < local)
+            mixed[improve] = candidate[improve]
+            local[improve] = error_at_point[improve]
             if trial[0]+.00001*state[0] < cost:
                 winner, cost = (candidate, trial), trial[0]
+        # The interpolated curve and overlapping neighbours couple these
+        # decisions. Re-render the combination before accepting it.
+        if np.any(mixed != points):
+            trial = predict(mixed)
+            if trial[0]+.00001*state[0] < cost:
+                winner = mixed, trial
         if winner is None:
             break
         points, state = winner
@@ -529,11 +637,21 @@ def _bridge(a, b, ta, tb, moved, source, coarse):
     rows, cols = y[missing], x[missing]
     if not mask[rows-area[0].start, cols-area[1].start].all():
         return None
-    return center, rows, cols
+    # Reserve the whole bridge, excluding the original caps. Reject a
+    # crossing even when the centre samples miss it by a fraction of a pixel.
+    region, bridge = paint_path(np.vstack((a[0], center, b[0])), source.shape)
+    yy, xx = np.nonzero(bridge)
+    yy += region[0].start
+    xx += region[1].start
+    along = (xx+.5-start[0])*direction[0]+(yy+.5-start[1])*direction[1]
+    inner = (along > max(.7, a[0, 2])) & (length-along > max(.7, b[0, 2]))
+    if (moved[yy[inner], xx[inner]] > 0).any():
+        return None
+    return center, rows, cols, set(zip(yy[inner], xx[inner])) | set(zip(rows, cols))
 
 
 def reconnect(lines, moved, source):
-    """Join unambiguous fragments once. A crowded endpoint is left alone."""
+    """Assemble paths of mutually unambiguous, ink-supported fragments."""
     claimed = np.zeros_like(source, bool)
     if not 2 <= len(lines) <= 50000:
         return lines, claimed
@@ -553,13 +671,16 @@ def reconnect(lines, moved, source):
     h, w = source.shape
     padded = np.pad(source, ((0, h%2), (0, w%2)))
     coarse = padded.reshape((h+1)//2, 2, (w+1)//2, 2).mean(axis=(1, 3), dtype=np.float32)
+    crowded = np.isfinite(distance[:, -1])
+    # A skipped crowded neighbour can hide an alternative continuation.
+    blocked = np.r_[crowded, False][neighbors].any(axis=1)
     candidates = []
     degree = {}
     for i, row in enumerate(neighbors):
-        if np.isfinite(distance[i, -1]):
+        if blocked[i]:
             continue
         for j in row:
-            if j <= i or j >= len(keys) or np.isfinite(distance[j, -1]):
+            if j <= i or j >= len(keys) or blocked[j]:
                 continue
             a, b = keys[i], keys[j]
             if a//2 == b//2:
@@ -570,13 +691,41 @@ def reconnect(lines, moved, source):
                 degree[a] = degree.get(a, 0)+1
                 degree[b] = degree.get(b, 0)+1
                 candidates.append((a, b, result))
-    out = list(lines)
-    used = set()
-    for a, b, (knots, y, x) in candidates:
-        if degree[a] > 1 or degree[b] > 1 or a//2 in used or b//2 in used or claimed[y, x].any():
+    # Work with oriented endpoints. A middle stroke may legitimately have
+    # a neighbour at *each* end. Conflicts are rejected before committing.
+    links = {}
+    occupied = {}
+    for a, b, (knots, y, x, footprint) in candidates:
+        if degree[a] != 1 or degree[b] != 1:
             continue
-        out[a//2] = np.vstack((_anchor(ends[a][0])[::-1], knots, _anchor(ends[b][0])))
-        out[b//2] = None
-        claimed[y, x] = True
-        used.update((a//2, b//2))
+        links[a] = b, knots, y, x, footprint
+        links[b] = a, knots[::-1], y, x, footprint
+        for pixel in footprint:
+            occupied[pixel] = occupied.get(pixel, 0)+1
+    out = list(lines)
+    for first in sorted(links):
+        if first ^ 1 in links or out[first//2] is None:
+            continue  # Interior endpoint, already visited, or a closed cycle.
+        parts, members, pixels = [], [], []
+        current = first
+        while current in links:
+            nxt, knots, y, x, footprint = links[current]
+            if any(occupied[p] > 1 for p in footprint):
+                break
+            part = _anchor(ends[current][0])[::-1]
+            if parts:
+                part = _anchor(part)
+            parts.extend((part, knots))
+            members.append(current//2)
+            pixels.append((y, x))
+            current = nxt ^ 1
+        else:
+            parts.append(_anchor(ends[current ^ 1][0]))
+            members.append(current//2)
+            # Preserve the drawing order of unrelated strokes.
+            for index in members:
+                out[index] = None
+            out[min(members)] = np.vstack(parts)
+            for y, x in pixels:
+                claimed[y, x] = True
     return [line for line in out if line is not None], claimed
