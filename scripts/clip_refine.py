@@ -263,7 +263,7 @@ def _best_stamps(keys, quality):
     return order[winners[np.searchsorted(winners, starts)]]
 
 
-def _brush_contacts(points, ends, shape):
+def _brush_contacts(points, ends, shape, *, coalesce=False):
     """Return the closest spline sample per stroke and pixel, including caps."""
     h, w = shape
     xy = points[:, :2]
@@ -284,6 +284,12 @@ def _brush_contacts(points, ends, shape):
         return None
     seg = np.repeat(np.arange(len(steps)), steps)
     u = (np.arange(len(seg))-np.repeat(np.cumsum(steps)-steps, steps))/(steps[seg]-1)
+    # The general brush solver uses both one-sided tangents at knots.
+    # Only the thin-pen solver consistently uses the incoming tangent.
+    if coalesce:
+        keep = (u != 0) | (np.roll(seg, 1) != seg-1)
+        keep[0] = True
+        seg, u = seg[keep], u[keep]
     slope, stop, chord = tangent[seg], tangent[seg+1], delta[seg]
     v = u[:, None]
     centers = xy[seg]+v*(slope+v*(3*chord-2*slope-stop+v*(slope+stop-2*chord)))
@@ -797,7 +803,7 @@ def _fine_depth(r, opacity, distance, angle, spacing):
 
 
 def _fine_render(points, ends, shape):
-    contacts = _brush_contacts(points, ends, shape)
+    contacts = _brush_contacts(points, ends, shape, coalesce=True)
     if contacts is None:
         return None
     pixels, i, u, x, y = contacts
@@ -853,6 +859,11 @@ def _shape_fine(points, ink, eligible):
     # Only reduce the additional excess on wide, dark contacts.
     excess = np.clip((opacity*r-.55)/.24, 0., 1.)
     shaped[:, 3] -= (.033+.066*excess)*ease
+    # Raise weak one-pixel pen ridges and limit the halo.
+    weak = np.clip((.62-opacity)*6., 0., 1.)*np.clip((opacity-.22)*10., 0., 1.)
+    weak *= np.clip((1.5-r)*4., 0., 1.)*np.clip((depth-69.)/10., 0., 1.)*eligible
+    shaped[:, 3] += .046*weak
+    shaped[:, 2] -= .027*weak
     return shaped
 
 
@@ -916,9 +927,10 @@ def fit_light_lines(lines, ink, edge, lower=None, *, compact=False):
     reach[caps] = 0.
     best_cost = np.inf
     best = None
+    last_improved = False
     for iteration in range(6):
         if iteration % 3 == 0:
-            contacts = _brush_contacts(points, ends, ink.shape)
+            contacts = _brush_contacts(points, ends, ink.shape, coalesce=compact)
             if contacts is None:
                 return None
             pixels, i, u, x, y = contacts
@@ -954,7 +966,8 @@ def fit_light_lines(lines, ink, edge, lower=None, *, compact=False):
         # blank prediction to compare different contact sets fairly.
         cost = .24*np.sum(prediction*(prediction-2*tone))
         cost += .76*(np.sum(remaining**2)-np.sum(goal[inside]**2))
-        if cost < best_cost:
+        last_improved = cost < best_cost
+        if last_improved:
             best_cost, best = cost, points.copy()
         weight = .24+.76*(remaining != 0.)
         error = .24*(tone-prediction)+.76*remaining
@@ -992,7 +1005,10 @@ def fit_light_lines(lines, ink, edge, lower=None, *, compact=False):
         delta = np.where(inside, np.minimum(0., v-lo), np.maximum(0., v-hi))
         return .24*np.sum(v*(v-2*t))+.76*(np.sum(delta**2)-np.sum(lo[inside]**2))
 
-    if best is not None and score(rendered) > best_cost:
+    # Compaction and tone shaping change the score scale. If the last
+    # measured iteration was still improving, use its final step. Keep
+    # the rollback render for an actual increase in the measured loss.
+    if best is not None and not (compact and last_improved) and score(rendered) > best_cost:
         best, best_ends = (_compact_fine(_shape_fine(best, target, eligible), original_ends)
                            if compact else (best, original_ends))
         alternate = _fine_render(best, best_ends, ink.shape)

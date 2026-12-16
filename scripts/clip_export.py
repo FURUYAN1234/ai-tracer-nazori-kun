@@ -983,7 +983,9 @@ def _light_accents(ink, edge, rendered, *, line_limit=4000, point_limit=30000):
         region = labels[box] == idx
         y, x = np.nonzero(region)
         z = edge[box][y, x]
-        if np.ptp(z) < 12 or (min(region.shape) > 1 and region.all()):
+        if (np.ptp(z) < 12 or (min(region.shape) > 1 and region.all())
+                or (z.max() < 75 and (len(z) < 4 or np.count_nonzero(z >= 62) < 4))
+                or not np.any((z >= 62) & (rendered[box][y, x] < 58))):
             continue
         # Trace the dominant direction of a thin island. Reject branches,
         # flat screen cells and discontinuities within the bright shoulder.
@@ -1028,6 +1030,96 @@ def _light_accents(ink, edge, rendered, *, line_limit=4000, point_limit=30000):
     return out
 
 
+def _pen_fragments(ink, fringe, accepted, predicted, line_limit, point_limit, *, dots, blocked):
+    """Recover tiny graded ridges split across hatch, tone and ink masks.
+
+    Look for evidence on both sides before inferring the direction of a
+    broken tip. Flat or regularly repeated cells stay on the raster layer.
+    """
+    if line_limit <= 0 or point_limit < 2:
+        return []
+    weak = (fringe >= 75) & (predicted < 61) & ~blocked
+    # Detect repeated full cells before a crossing clips their footprint.
+    if dots.any():
+        cells, count = ndi.label(dots, np.ones((3, 3)))
+        if count > 16000:
+            weak &= ~dots
+        else:
+            protected = np.zeros(count+1, bool)
+            protected[list(_screen_cells(ndi.find_objects(cells)))] = True
+            weak &= ~protected[cells]
+        del cells
+    nearby = ndi.maximum_filter(np.maximum(ink, np.where(dots, 0, fringe)), 3,
+                                mode="constant")
+    if not weak.any() or np.count_nonzero(weak) > 40000:
+        return []
+    labels, n = ndi.label(weak, np.ones((3, 3)))
+    if n > 14000:
+        return []
+    spans = ndi.find_objects(labels)
+    excluded = _screen_cells(spans)
+    gray = np.maximum(ink, fringe)
+    padded = np.pad(gray, 1)
+    out = []
+    for j, box in enumerate(spans, 1):
+        if j in excluded:
+            continue
+        sy, sx = box
+        if max(sy.stop-sy.start, sx.stop-sx.start) > 14:
+            continue
+        y, x = np.nonzero(labels[box] == j)
+        y += sy.start
+        x += sx.start
+        count = len(x)
+        if count > 16 or count > max(sy.stop-sy.start, sx.stop-sx.start)+1:
+            continue
+        patch = padded[sy.start:sy.stop+2, sx.start:sx.stop+2]
+        if not np.any((patch >= 25) & (patch < 75)) or np.ptp(patch) < 45:
+            continue
+        if dots[y, x].any():
+            # A screen cell is not an independent stroke. Accept only
+            # graded, narrow continuations supported by non-screen ink.
+            if nearby[y, x].max() < 58 or (count > 1 and np.ptp(fringe[y, x]) < 4):
+                continue
+            if count > 2 and count > max(sy.stop-sy.start, sx.stop-sx.start):
+                continue
+        if count == 1:
+            # A lone pixel is usable only as part of a longer graded ridge.
+            ray = patch.ravel().astype(float)
+            sides = np.minimum(ray[:4], ray[:4:-1])
+            axis = int(np.argmax(sides))
+            if sides[axis] < 34 or np.count_nonzero(ray >= 30) < 4:
+                continue
+            dx, dy = ((1, 1), (0, 1), (1, -1), (1, 0))[axis]
+            if dx and dy:
+                dx *= .7071
+                dy *= .7071
+            xx, yy = x[0]+.5, y[0]+.5
+            xy = np.array([[xx-.23*dx, yy-.23*dy], [xx+.23*dx, yy+.23*dy]])
+        else:
+            if np.ptp(fringe[y, x]) < 3 and count < 4:
+                continue
+            order = np.argsort(x if np.ptp(x) > np.ptp(y) else y)
+            x, y = x[order], y[order]
+            xy = np.column_stack((x+.5, y+.5))
+            delta = np.diff(xy, axis=0)
+            if np.any(np.sum(delta*delta, axis=1) > 2.) or np.any(
+                    (delta[1:]*delta[:-1]).sum(axis=1) < 0):
+                continue
+        if len(xy) > point_limit:
+            continue
+        # Only the extra darkness needed over the existing pen stroke.
+        prior = predicted[y, x].astype(float)
+        tone = np.clip((np.maximum(fringe[y, x], 104)-prior)/(255.-prior), .17, .66)
+        opacity = np.broadcast_to(np.clip(tone*1.48, .26, .94), len(xy))
+        out.append(np.column_stack((xy, np.full(len(xy), .80), opacity)))
+        accepted[y, x] = True
+        point_limit -= len(xy)
+        if len(out) >= line_limit or point_limit < 2:
+            break
+    return out
+
+
 def _fringe_depth(edge, predicted):
     """Estimate extra brush coverage at pale edges, in 8-bit ink levels."""
     depth = predicted.astype(float)
@@ -1038,10 +1130,12 @@ def _fringe_depth(edge, predicted):
             *np.clip((80.-tone)/12., 0., 1.))
 
 
-def _transfer_fringe(records, residual, edge, predicted, ink=None):
+def _transfer_fringe(records, residual, edge, predicted, ink=None, *, recovered=None):
     # edge contains only neutral pixels with one owner over white. Leave
     # the part that is still needed to reproduce the original composite.
-    y, x = np.nonzero((edge > 0) & (predicted >= 8))
+    y, x = np.nonzero((edge > 0) & (predicted > 8))
+    if not len(y):
+        return
     raw = predicted[y, x].astype(float)
     paint = _fringe_depth(edge[y, x], raw)
     if ink is not None:
@@ -1050,17 +1144,33 @@ def _transfer_fringe(records, residual, edge, predicted, ink=None):
         peak = ndi.maximum_filter(np.maximum(ink, edge), 3, mode="constant")[y, x]
         soft = np.clip((115.-peak)/15., 0., 1.)
         paint += soft*(.96*raw-paint)
+        # Conservative upper quantile of the antialiased pen response.
+        # Leave high-contrast cores alone. Remove duplicate raster edges.
+        tone = edge[y, x].astype(float)
+        inside = np.clip((tone-72.)/6., 0., 1.)
+        rim = np.clip((tone-45.)/25., 0., 1.)*(1.-inside)
+        excess = np.clip((raw-3.)/18., 0., 1.)*np.clip((70.-raw)/14., 0., 1.)
+        paint += 24.*rim*excess*(1.-.42*soft)
+        # At the inside of a faint contour keep enough residual ink
+        # to tolerate under-rendering by the brush at its outer edge.
+        under = np.clip((118.-tone)/28., 0., 1.)*inside
+        paint -= 14.*under*np.clip((raw-28.)/35., 0., 1.)*np.clip((140.-raw)/22., 0., 1.)
     paint *= np.clip((raw-8.)/10., 0., 1.)
     tone = edge[y, x].astype(float)
     remaining = np.rint(np.maximum(0., tone-paint)*255/np.maximum(1., 255.-paint))
     take = residual[y, x] > 0
     residual[y[take], x[take]] = remaining[take].astype(np.uint8)
     for i, (layer, pixels) in enumerate(records[1:-2], 1):
-        if layer["hidden"] or layer.get("separation") not in ("Detail", "Wash", "Hatching"):
+        role = layer.get("separation")
+        if layer["hidden"] or (role not in ("Detail", "Wash", "Hatching")
+                               and not (role == "Dots" and recovered is not None)):
             continue
         row, col = y-layer["top"], x-layer["left"]
         ids = np.flatnonzero((row >= 0) & (row < len(pixels)) & (col >= 0) & (col < pixels.shape[1]))
         ids = ids[pixels[row[ids], col[ids], 3] == 255]
+        if role == "Dots":
+            ids = ids[recovered[y[ids], x[ids]]]
+        ids = ids[remaining[ids] < tone[ids]]
         if len(ids):
             pixels = pixels.copy()
             pixels[row[ids], col[ids], 3] = np.rint(remaining[ids]*255/tone[ids]).astype(np.uint8)
@@ -1119,16 +1229,19 @@ def prepare_brush_lines(records):
         # Protect screen cells even if a neighbouring stroke touches
         # them. Only let a wash contribute on a narrow, graded ridge.
         support = fringe.copy()
+        dots = np.zeros_like(moved, bool)
         for layer, pixels in records[1:-2]:
             role = layer.get("separation")
-            if role not in ("Dots", "Wash"):
+            if layer["hidden"] or role not in ("Dots", "Wash"):
                 continue
             box = _box(layer, pixels)
             mask = pixels[:, :, 3] > 0
             if role == "Wash":
                 tone = fringe[box]
-                contrast = tone-ndi.minimum_filter(tone, 3, mode="constant")
+                contrast = tone-ndi.minimum_filter(tone, 3, mode="nearest")
                 mask &= (tone < 38) | (contrast < 18)
+            else:
+                dots[box] |= mask
             support[box][mask] = 0
         light = fit_light_lines(lines, moved, support, lower, compact=True)
         if light is None:
@@ -1138,14 +1251,32 @@ def prepare_brush_lines(records):
             accents = _light_accents(moved, support, predicted,
                                      line_limit=min(4000, 30000-len(lines)),
                                      point_limit=min(30000, 180000-sum(map(len, lines))))
+            blocked = np.zeros_like(moved, bool)
             if accents:
                 coverage = _fine_render(np.concatenate(accents), np.cumsum(list(map(len, accents))),
                                         moved.shape)
                 if coverage is not None:
                     lines.extend(accents)
+                    blocked |= coverage > 0
+                    predicted = 255-((255-predicted.astype(np.uint16))*(255-coverage)+127)//255
+            accepted = np.zeros_like(moved, bool)
+            candidates = np.where(dots, fringe, support)
+            fragments = _pen_fragments(moved, candidates, accepted, predicted,
+                                       min(4000, 30000-len(lines)),
+                                       min(24000, 180000-sum(map(len, lines))),
+                                       dots=dots, blocked=blocked)
+            if fragments:
+                coverage = _fine_render(np.concatenate(fragments), np.cumsum(list(map(len, fragments))),
+                                        moved.shape)
+                if coverage is not None:
+                    lines.extend(fragments)
+                    # Only the supporting samples of an accepted path can
+                    # leave a screen layer. The brush halo owns nothing.
+                    take = accepted & (coverage > 0) & dots
+                    support[take] = fringe[take]
                     predicted = 255-((255-predicted.astype(np.uint16))*(255-coverage)+127)//255
             # Use the actual predicted footprint, including curved caps.
-            _transfer_fringe(records, residual, support, predicted, moved)
+            _transfer_fringe(records, residual, support, predicted, moved, recovered=accepted)
     return lines, residual
 
 

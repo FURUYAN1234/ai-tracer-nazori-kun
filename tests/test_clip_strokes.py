@@ -17,6 +17,85 @@ from skimage.draw import line
 
 
 class ClipStrokesTests(unittest.TestCase):
+    def test_batched_stamps_match_individual_masks_including_pen_lifts(self):
+        import clip_strokes as cs
+        rng = np.random.default_rng(70)
+        alpha = rng.integers(0, 150, (96, 117), dtype=np.uint8)
+        curves = []
+        for n in (2, 3, 8, 11, 12, 30, 61, 86):
+            xy = rng.uniform([0, 0], [117, 96], size=(n, 2))
+            curves.append(np.column_stack((xy, rng.uniform(.5, 3., n))))
+        curves.append(np.array([[.5, .5, .5], [.5, 32., 1.], [40., 32., .65]]))
+        for (score, path, region, mask), q in zip(cs._evaluate_group(curves, alpha), curves, strict=True):
+            individual = cs.evaluate_path(q, alpha)
+            self.assertEqual(score, individual[0])
+            np.testing.assert_allclose(path, individual[1], atol=1.e-10)
+            self.assertEqual(region, individual[2])
+            np.testing.assert_array_equal(mask, individual[3])
+
+    def test_grouped_radius_windows_do_not_cross_path_boundaries(self):
+        import clip_strokes as cs
+        from scipy import ndimage as ndi
+        ink = np.zeros((55, 62), bool)
+        ink[3:12, 2:42] = True
+        ink[40, 15:40] = True
+        ink[52, 24:28] = True
+        distance = ndi.distance_transform_edt(ink)
+        paths = [[(7, x) for x in range(6, 39)], [(40, x) for x in range(15, 40)],
+                 [(52, x) for x in range(24, 28)]]
+        caps = [(True, False), (False, True), (True, True)]
+        grouped = list(cs._path_samples(paths, distance, 6, caps))
+        for path, flags, result in zip(paths, caps, grouped, strict=True):
+            alone = cs.fit_path(path, distance, 6, flags)
+            self.assertIsNotNone(alone)
+            np.testing.assert_array_equal(result[0], alone)
+
+    def test_periodic_dots_protected_before_pen_overlap_clips_shape(self):
+        import clip_export as ce
+        edge = np.zeros((36, 48), np.uint8)
+        dots = np.zeros_like(edge, bool)
+        for y, x in [(5, 4), (9, 11), (13, 18)]:
+            edge[y, x:x+3] = [87, 123, 98]
+            dots[y, x:x+3] = True
+            edge[y+1, x:x+3] = 64
+        pred = np.zeros_like(edge)
+        pred[9, 11] = 99
+        accepted = np.zeros_like(dots)
+        lines = ce._pen_fragments(np.zeros_like(edge), edge, accepted, pred, 50, 100,
+                                  dots=dots, blocked=np.zeros_like(dots))
+        self.assertFalse(lines)
+        self.assertFalse(accepted.any())
+
+    def test_recovered_screen_tip_retains_uncovered_ink_and_neighbours(self):
+        import clip_export as ce
+        residual = np.zeros((12, 20), np.uint8)
+        pixels = np.full((3, 8, 4), 75, np.uint8)
+        pixels[:, :, 3] = 255
+        records = [({}, None), (dict(left=4, top=2, hidden=False, separation="Dots"), pixels),
+                   (dict(hidden=True), None), (dict(hidden=False), None)]
+        tone = np.full_like(residual, 180)
+        pred = np.full_like(tone, 55)
+        recovered = np.zeros_like(tone, bool)
+        recovered[3, 6] = True
+        ce._transfer_fringe(records, residual, tone, pred, recovered=recovered)
+        actual = records[1][1][:, :, 3]
+        self.assertEqual(np.count_nonzero(actual < 255), 1)
+        self.assertGreater(actual[1, 2], 0)
+        self.assertTrue((pixels[:, :, 3] == 255).all())
+
+    def test_graded_fragment_is_taken_once_without_duplicating_prior_accents(self):
+        import clip_export as ce
+        edge = np.zeros((19, 27), np.uint8)
+        edge[6, 3:8] = edge[13, 6:11] = [40, 89, 111, 90, 41]
+        blocked = np.zeros_like(edge, bool)
+        blocked[6, 3:8] = True
+        accepted = np.zeros_like(blocked)
+        result = ce._pen_fragments(np.zeros_like(edge), edge, accepted, np.zeros_like(edge),
+                                   10, 90, dots=np.zeros_like(blocked), blocked=blocked)
+        self.assertEqual(len(result), 1)
+        np.testing.assert_array_equal(accepted, (edge >= 75) & ~blocked)
+        self.assertTrue((result[0][:, 1] == 13.5).all())
+
     def test_fine_knot_reduction_preserves_corners_taper_and_caps(self):
         import clip_refine as cr
         q = np.column_stack((np.arange(13.), np.zeros(13), np.ones(13), np.full(13, .5)))

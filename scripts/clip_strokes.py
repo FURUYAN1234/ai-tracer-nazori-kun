@@ -302,21 +302,28 @@ def trace_paths(graph, continuation):
                 yield follow(node, link)
 
 
-def edge_pairs(yx, distance, radius, limit, caps):
+def edge_pairs(yx, distance, radius, limit, caps, *, starts=None, stops=None):
     """Fit ink chords on the pixel grid, then project onto the local normal.
 
     Use the more transverse grid axis. Stop at the first background pixel
     on each side, so the next line of a hatch cannot bias this measurement.
     """
     index = np.arange(len(yx))
-    delta = yx[np.minimum(index + 4, len(yx)-1)] - yx[np.maximum(index - 4, 0)]
+    if starts is None:
+        starts, stops = np.array([0]), np.array([len(yx)])
+        caps = np.array([caps])
+    counts = stops-starts
+    lo, hi = np.repeat(starts, counts), np.repeat(stops-1, counts)
+    delta = yx[np.minimum(index+4, hi)] - yx[np.maximum(index-4, lo)]
     length = np.maximum(1, np.linalg.norm(delta, axis=1))
     normal = np.column_stack((delta[:, 1], -delta[:, 0])) / length[:, None]
     axis = np.argmax(abs(normal), axis=1)
     projection = normal[index, axis]
     step = np.column_stack((1-axis, axis))
     # Work in bounded strips even for a single very long contour.
-    reach = min(2*limit+2, int(np.ceil(1.6*radius.max()))+3)
+    sizes = np.minimum(2*limit+2, np.ceil(1.6*np.maximum.reduceat(radius, starts)).astype(int)+3)
+    reach = sizes.max()
+    bound = np.repeat(sizes, counts)
     spans = np.empty((2, len(yx)), int)
     offsets = np.arange(1, reach+1)
     for first in range(0, len(yx), 4096):
@@ -326,24 +333,32 @@ def edge_pairs(yx, distance, radius, limit, caps):
             hit = distance[scan[:, :, 0].clip(0, distance.shape[0]-1),
                            scan[:, :, 1].clip(0, distance.shape[1]-1)] == 0
             spans[side, part] = np.where(hit.any(axis=1), hit.argmax(axis=1), reach)
+    np.minimum(spans, bound, out=spans)
     left, right = spans
     shift = (right-left)*.5
     width = (left+right+1)*.5*abs(projection)
     # A branch or a bend can give an unbounded or asymmetric chord.
-    valid = ((spans.max(axis=0) < reach) & (abs(shift) <= 1.1)
+    valid = ((spans.max(axis=0) < bound) & (abs(shift) <= 1.1)
              & (abs(width-radius) <= 1.1) & (width < limit))
     # Thinning can hook sideways at the cap of an even-width stroke.
     # A stable flat side on several adjacent scanlines identifies that cap.
     center = yx + normal*(shift*projection)[:, None]
-    for allowed, end in zip(caps, (index[:4], index[:-5:-1])):
-        if not allowed:
+    for allowed, ids in ((caps[:, 0], starts[:, None]+np.arange(4)),
+                         (caps[:, 1], stops[:, None]-1-np.arange(4))):
+        if not np.any(allowed):
             continue
-        across = axis[end[0]]
-        middle = yx[end, across] + shift[end]
-        if (np.all(axis[end] == across) and np.ptp(middle) == 0
-                and np.ptp((left+right)[end]) == 0 and np.all(spans[:, end] < reach)
-                and np.all(abs(shift[end]) <= 1.5) and (left[end[0]]+right[end[0]]+1) <= 2*limit
-                and abs(yx[end[-1], 1-across]-yx[end[0], 1-across]) == len(end)-1):
+        ids = ids[allowed]
+        across = axis[ids[:, 0]]
+        middle = yx[ids, across[:, None]]+shift[ids]
+        along = 1-across
+        good = ((axis[ids] == across[:, None]).all(axis=1)
+                & (np.ptp(middle, axis=1) == 0)
+                & (np.ptp(left[ids]+right[ids], axis=1) == 0)
+                & (spans[:, ids] < bound[ids]).all(axis=(0, 2))
+                & (abs(shift[ids]) <= 1.5).all(axis=1)
+                & (left[ids[:, 0]]+right[ids[:, 0]]+1 <= 2*limit)
+                & (abs(yx[ids[:, -1], along]-yx[ids[:, 0], along]) == 3))
+        for end, across, middle in zip(ids[good], across[good], middle[good]):
             valid[end] = True
             center[end] = yx[end]
             center[end, across] = middle
@@ -365,31 +380,51 @@ def edge_pairs(yx, distance, radius, limit, caps):
     return center[:, ::-1] - .5, np.maximum(.5, width), valid
 
 
-def fit_path(path, distance, limit, caps=(True, True)):
-    yx = np.asarray(path, dtype=float)
-    xy = yx[:, ::-1] - 0.5  # padded pixel centers to canvas coordinates
-    radius = np.clip(distance[tuple(yx.astype(int).T)] - 0.5, 0.5, limit - 0.5)
-    # Suppress the localized radius spike where two narrow paths cross.
-    radius = ndi.median_filter(radius, size=5, mode="nearest")
-    closed = np.array_equal(yx[0], yx[-1])
-    center, half, valid = edge_pairs(yx.astype(int), distance, radius, limit,
-                                     (False, False) if closed else caps)
-    valid[0] &= caps[0] and not closed
-    valid[-1] &= caps[1] and not closed
+def _path_samples(paths, distance, limit, caps):
+    """Estimate independent ridges together, clamping all probes to each path."""
+    counts = np.fromiter(map(len, paths), int)
+    stops = np.cumsum(counts)
+    starts = stops-counts
+    yx = np.concatenate(paths).astype(int, copy=False)
+    radius = np.clip(distance[tuple(yx.T)]-.5, .5, limit-.5)
+    # Median windows never include a sample from a different stroke.
+    offsets = np.arange(len(yx))[:, None]+np.arange(-2, 3)
+    indexes = np.clip(offsets, np.repeat(starts, counts)[:, None],
+                      np.repeat(stops-1, counts)[:, None])
+    radius = np.partition(radius[indexes], 2, axis=1)[:, 2]
+    caps = np.asarray(caps, bool) & np.any(yx[starts] != yx[stops-1], axis=1)[:, None]
+    center, half, valid = edge_pairs(yx, distance, radius, limit, caps,
+                                     starts=starts, stops=stops)
+    valid[starts] &= caps[:, 0]
+    valid[stops-1] &= caps[:, 1]
+    xy = yx[:, ::-1]-.5
     xy[valid] = center[valid]
     radius[valid] = half[valid]
-    blend = .14
-    # Bound the displacement at the ends of a reconstructed crossing.
     delta = np.diff(xy, axis=0)
     delta /= np.maximum(1., np.linalg.norm(delta, axis=1)[:, None]/1.5)
-    xy[1:-1] += blend * np.diff(delta, axis=0)
+    inside = np.ones(len(xy), bool)
+    inside[starts] = inside[stops-1] = False
+    xy[inside] += .14*np.diff(delta, axis=0)[inside[1:-1]]
     points = np.column_stack((xy, radius))
-    points = points[np.r_[True, np.any(np.diff(points, axis=0) != 0, axis=1)]]
-    length = np.r_[0, np.cumsum(np.linalg.norm(np.diff(points[:, :2], axis=0), axis=1))]
-    if length[-1] < 2.8 or length[-1] < 2.5 * np.median(radius):
-        return None
+    keep = np.r_[True, np.any(np.diff(points, axis=0) != 0, axis=1)]
+    keep[starts] = True
+    sizes = np.add.reduceat(keep.astype(int), starts)
+    points = points[keep]
+    offsets = np.cumsum(sizes)
+    for lo, hi, start, stop in zip(offsets-sizes, offsets, starts, stops):
+        q = points[lo:hi]
+        arc = _arc_lengths(q)
+        if arc[-1] < 2.8 or arc[-1] < 2.5*np.median(radius[start:stop]):
+            yield None
+        else:
+            yield q, arc
 
-    return points
+
+def fit_path(path, distance, limit, caps=(True, True)):
+    if len(path) < 4:
+        return None
+    result = next(_path_samples([path], distance, limit, [caps]))
+    return None if result is None else result[0]
 
 
 def _arc_lengths(points):
@@ -463,8 +498,17 @@ def paint_path(points, shape, *, source=None, corrections=None):
     delta = np.diff(xy, axis=0)
     steps = np.maximum(1, np.ceil(np.linalg.norm(delta, axis=1)*1.6).astype(int))
     count = np.cumsum(steps+1)
-    for offset in range(0, count[-1], 1024):
-        samples = np.arange(offset, min(offset+1024, count[-1]))
+    _stamp_runs(points, xy, tangents, delta, steps, count, canvas,
+                (x0, y0, x1, y1), source, corrections)
+    return (slice(y0, y1), slice(x0, x1)), canvas
+
+
+def _stamp_runs(points, xy, tangents, delta, steps, count, canvas,
+                limits, source, corrections, paths=None, base=None):
+    if paths is None:
+        x0, y0, x1, y1 = limits
+    for offset in range(0, count[-1], 8192):
+        samples = np.arange(offset, min(offset+8192, count[-1]))
         i = np.searchsorted(count, samples, side='right')
         t = (samples-count[i]+steps[i]+1) / steps[i]
         a, b = tangents[i], tangents[i+1]
@@ -484,8 +528,15 @@ def paint_path(points, shape, *, source=None, corrections=None):
             dy = (yy+.5-cy[:, None])**2
             sample, row, col = np.nonzero(dy[:, :, None]+dx[:, None, :] <= widths[take, None, None]**2)
             x, y = xx[sample, col], yy[sample, row]
+            if paths is not None:
+                area = paths[i[first+sample]]
+                x0, y0, x1, y1 = limits[:, area]
             inside = (x >= x0) & (x < x1) & (y >= y0) & (y < y1)
-            canvas[y[inside]-y0, x[inside]-x0] = True
+            if paths is None:
+                canvas[y[inside]-y0, x[inside]-x0] = True
+            else:
+                dest = base[area]+(y-y0)*(x1-x0)+x-x0
+                canvas[dest[inside]] = True
             if source is not None:
                 # Back-project each unwanted mark to the two brush widths
                 # that produced it. The displacement is in image pixels.
@@ -498,7 +549,61 @@ def paint_path(points, shape, *, source=None, corrections=None):
                     correction = (excess+.005) / ((1-weight)**2+weight**2)
                     np.maximum.at(corrections, i[k], (1-weight)*correction)
                     np.maximum.at(corrections, i[k]+1, weight*correction)
-    return (slice(y0, y1), slice(x0, x1)), canvas
+
+
+def _paint_group(curves, alpha, correct):
+    """Rasterize a bounded group of independent paths in a flat mask arena."""
+    lengths = np.fromiter(map(len, curves), int)
+    ends = np.cumsum(lengths)
+    starts = ends-lengths
+    paths = np.repeat(np.arange(len(curves)), lengths)
+    p = np.concatenate(curves)
+    xy = p[:, :2]
+    radius = np.ceil(np.maximum.reduceat(p[:, 2], starts)).astype(int)+6
+    lo = np.floor(np.minimum.reduceat(xy, starts, axis=0)).astype(int)
+    hi = np.ceil(np.maximum.reduceat(xy, starts, axis=0)).astype(int)
+    bounds = np.array(alpha.shape[::-1])[:, None]
+    x0, y0 = np.clip(lo.T-radius, 0, bounds)
+    x1, y1 = np.clip(hi.T+radius, 0, bounds)
+    sizes = (x1-x0)*(y1-y0)
+    base = np.cumsum(sizes)-sizes
+    arena = np.zeros(sizes.sum(), bool)
+    delta = np.diff(xy, axis=0)
+    tangent = np.empty_like(xy)
+    tangent[1:-1] = .5*(xy[2:]-xy[:-2])
+    tangent[starts] = .5*(xy[starts+1]-(2*xy[starts]-xy[starts+1]))
+    tangent[ends-1] = .5*((2*xy[ends-1]-xy[ends-2])-xy[ends-2])
+    steps = np.maximum(1, np.ceil(np.linalg.norm(delta, axis=1)*1.6).astype(int))
+    steps[ends[:-1]-1] = -1  # no interpolation between strokes
+    corrections = np.zeros(len(p)) if correct else None
+    _stamp_runs(p, xy, tangent, delta, steps, np.cumsum(steps+1), arena,
+                np.array([x0, y0, x1, y1]), alpha if correct else None, corrections,
+                paths, base)
+    out = []
+    for k, curve in enumerate(curves):
+        region = slice(y0[k], y1[k]), slice(x0[k], x1[k])
+        mask = arena[base[k]:base[k]+sizes[k]].reshape(y1[k]-y0[k], x1[k]-x0[k])
+        source = alpha[region]
+        score = np.count_nonzero(mask & (source >= 64))-6*np.count_nonzero(mask & (source < 32))
+        out.append((score, curve, region, mask))
+    return out, corrections, starts, ends
+
+
+def _evaluate_group(curves, alpha):
+    fits, errors, starts, ends = _paint_group(curves, alpha, True)
+    selected, adjusted = [], []
+    for j, curve in enumerate(curves):
+        corr = errors[starts[j]:ends[j]]
+        if np.any((corr > 0) & (curve[:, 2] > .5)):
+            changed = curve.copy()
+            changed[:, 2] = np.maximum(.5, curve[:, 2]-np.minimum(.48, corr))
+            selected.append(j)
+            adjusted.append(changed)
+    if selected:
+        for j, new in zip(selected, _paint_group(adjusted, alpha, False)[0]):
+            if new[0] > fits[j][0]:
+                fits[j] = new
+    return fits
 
 
 def evaluate_path(points, alpha):
@@ -629,25 +734,74 @@ def fitting_ink(alpha):
     return support
 
 
-def adaptive_fit(samples, alpha, detail, tone):
+def _candidates(samples, detail, tone, arc=None):
     """Spend points on fine curves and tonal transitions, less on flat runs."""
     radius = np.median(samples[:, 2])
     fine = np.clip(1.5-radius, 0., 1.)
     scale = 1.32-.38*fine-.22*detail
-    arc = _arc_lengths(samples)
+    arc = _arc_lengths(samples) if arc is None else arc
     full = simplify(samples, .20*scale, .24*scale, tone, arc=arc)
-    fitted = evaluate_path(full, alpha)
-    if len(full) < 4:
+    if len(full) >= 4:
+        sparse = simplify(samples, .46*scale, .42*scale, tone, arc=arc)
+        if len(full)-len(sparse) > .15*len(full):
+            return full, sparse
+    return full, None
+
+
+def _choose_fit(fitted, alternative, detail):
+    if alternative is None:
         return fitted
-    sparse = simplify(samples, .46*scale, .42*scale, tone, arc=arc)
-    saved = len(full)-len(sparse)
-    if saved <= .15*len(full):
-        return fitted
-    alternative = evaluate_path(sparse, alpha)
+    saved = len(fitted[1])-len(alternative[1])
     # A faint line can vanish with a subpixel drift. Be conservative on
     # fine pages, but still compress perfectly straight runs.
     budget = min((.022-.014*detail)*fitted[0], .45*saved)
     return alternative if alternative[0] >= fitted[0]-budget else fitted
+
+
+def adaptive_fit(samples, alpha, detail, tone):
+    full, sparse = _candidates(samples, detail, tone)
+    return _choose_fit(evaluate_path(full, alpha),
+                       evaluate_path(sparse, alpha) if sparse is not None else None, detail)
+
+
+def _fit_groups(paths, alpha, original, detail):
+    """Keep drawing order for ownership; share only independent work."""
+    curves, indices = [], []
+    def flush():
+        fits = _evaluate_group(curves, alpha)
+        for length, i, sparse in indices:
+            yield length, _choose_fit(fits[i], fits[i+1] if sparse else None, detail)
+        curves.clear()
+        indices.clear()
+
+    pixels = knots = 0
+    band = None
+    for length, samples, arc in paths:
+        levels = center_tone(original, samples)
+        tone = ndi.median_filter(levels, size=3, mode='nearest')
+        full, sparse = _candidates(samples, detail, tone, arc)
+        w, h, _ = np.ptp(samples, axis=0)
+        cost = (w+56)*(h+56)*2
+        large = np.max(samples[:, 2]) > 3.
+        added = len(full)+(len(sparse) if sparse is not None else 0)
+        if curves and (cost+pixels > 4000000 or knots+added > 12000
+                       or len(curves) >= 256 or band != large):
+            yield from flush()
+            pixels = knots = 0
+        band = large
+        if cost > 4000000 or added > 12000:
+            yield length, _choose_fit(evaluate_path(full, alpha),
+                                      evaluate_path(sparse, alpha) if sparse is not None else None,
+                                      detail)
+            continue
+        indices.append((length, len(curves), sparse is not None))
+        curves.append(full)
+        if sparse is not None:
+            curves.append(sparse)
+        knots += added
+        pixels += cost
+    if curves:
+        yield from flush()
 
 
 def center_tone(original, points):
@@ -718,22 +872,36 @@ def split_ink(alpha, *, pen=None):
     residual = original.copy()
     strokes = []
     protect = broad[1:-1, 1:-1]
-    for path in trace_paths(graph, continuation):
-        if len(path) < 4:
-            continue
-        caps = (len(graph[path[0]]) == 1, len(graph[path[-1]]) == 1)
-        # A local bound avoids clamping a recovered bold line to the
-        # dominant fine pen, without widening fine lines at intersections.
-        path_limit = limit
-        if len(path) >= 12*limit:
-            local = np.median(distance[tuple(np.asarray(path).T)])
-            path_limit = max(limit, min(18, int(local)+1))
-        samples = fit_path(path, distance, path_limit, caps)
-        if samples is None:
-            continue
-        levels = center_tone(original, samples)
-        tone = ndi.median_filter(levels, size=3, mode='nearest')
-        fit = adaptive_fit(samples, alpha, detail, tone)
+    def candidates():
+        paths, flags = [], []
+        size = 0
+        current = limit
+
+        def flush():
+            for path, result in zip(paths, _path_samples(paths, distance, current, flags)):
+                if result is not None:
+                    yield len(path), *result
+            paths.clear()
+            flags.clear()
+
+        for path in trace_paths(graph, continuation):
+            if len(path) < 4:
+                continue
+            local_limit = limit
+            if len(path) >= 12*limit:
+                local = np.median(distance[tuple(np.asarray(path).T)])
+                local_limit = max(limit, min(18, int(local)+1))
+            if paths and (size+len(path) > 16384 or local_limit != current):
+                yield from flush()
+                size = 0
+            current = local_limit
+            paths.append(path)
+            flags.append((len(graph[path[0]]) == 1, len(graph[path[-1]]) == 1))
+            size += len(path)
+        if paths:
+            yield from flush()
+
+    for path_length, fit in _fit_groups(candidates(), alpha, original, detail):
         _, points, region, predicted = refit_edges(fit, alpha)
         count = np.count_nonzero(predicted)
         if not count:
@@ -759,7 +927,7 @@ def split_ink(alpha, *, pen=None):
             points, region, predicted, count = refined, new_region, new_mask, new_count
         owned = predicted & ~protect[region] & (residual[region] > 0)
         # Short lashes and hatching must have independent ink support.
-        if len(path) < 7 and (np.any(predicted & (alpha[region] < 32))
+        if path_length < 7 and (np.any(predicted & (alpha[region] < 32))
                               or np.count_nonzero(owned) < .8*count):
             continue
         if np.count_nonzero(owned) < 0.5 * count:
