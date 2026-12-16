@@ -1,4 +1,4 @@
-# AI Tracer Nazori-kun / AIトレーサー なぞり君 v1.0.0
+# AI Tracer Nazori-kun / AIトレーサー なぞり君 v1.1.0
 
 [![Open the web app / Webアプリを開く](docs/assets/button-open.png)](https://furuyan1234.github.io/ai-tracer-nazori-kun/)
 <a href="https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/heads/main.zip"><img src="docs/assets/button-download-zip.png" alt="Download the Windows source ZIP / Windows向けソースZIPをダウンロード" width="232" height="53"></a>
@@ -31,6 +31,48 @@ Once setup finishes, the launcher can reuse the installed components offline. If
 Launch the Windows app from `start_nazori.bat`, trace an illustration, and select **CLIP STUDIO PAINT (.clip)** under **File format**. Start with Palette A or B to keep its fills visible, or open the line-art result to start on white paper with the fills hidden. / `start_nazori.bat` からWindowsローカル版を起動し、イラストをトレスします。トレス結果の**保存形式**で **CLIP STUDIO PAINT (.clip)** を選びます。配色A・Bを選ぶと塗りが見える状態で保存でき、線画を選ぶと色別の塗りを非表示にした白地で開きます。
 
 In CLIP STUDIO PAINT, select **ペン線（ベクター）** and use the Object tool to move a fitted stroke or the Line Width tool to adjust it. Separate raster layers hold the remaining black areas, the color fills, the hidden original and the paper. If an original-size export exceeds the processing limits, switch to **Preview size**. The local service keeps the artwork on your computer. / クリスタで **ペン線（ベクター）** を選び、オブジェクトツールで線を動かしたり、線幅修正で太さを変えたりできます。残りの線とベタ、色別の塗り、非表示の元絵、用紙は別レイヤーです。元寸が処理の上限を超えるときは **プレビュー寸法** を選びます。原稿は端末内で処理します。
+
+## v1.1.0 · Editing fine pen strokes in CLIP STUDIO PAINT / 細い線をクリスタで直す
+
+Start the Windows app with `start_nazori.bat`. Open an original in **Image library**, enable **Separate source layers** and export an original-size **.clip**. Keep the original hidden and use white paper. The Windows exporter looks for pale lines across layers, checks whether fragments follow the same curve and fits the brush width and opacity together. It keeps dots and broad fills on raster layers when they are unsuitable for editing as strokes.
+
+Windowsで `start_nazori.bat` を起動し、「画像一覧」で元絵を開きます。「元絵をレイヤー分解」をオンにして元寸の **.clip** を保存し、元絵は非表示、用紙は白にします。複数の層に分かれた淡い線を探し、断片の向きや曲がり方からつながりを確かめ、線幅と不透明度を一緒に調整します。筆線として編集しにくい網点や広い塗りはラスターに残します。
+
+To inspect editable lines, show only the vector strokes over paper. Then restore the visible raster layers to check tone and doubled edges. The Windows exporter uses fixed brush coefficients calibrated offline. It requires no API key or training on your drawing. The web demo supports PNG, SVG and PSD. CLIP export runs on local Windows.
+
+クリスタでペン線のベクターと用紙だけを表示すると、編集できる範囲が分かります。次に残りの線やトーンを戻し、薄い線の濃さや輪郭の重なりを確かめてください。Windows版は事前に求めたブラシ補正係数を使います。原稿を学習に使うことはなく、APIキーも不要です。Web版ではPNG・SVG・PSDを保存できます。CLIP保存はWindowsローカル版で使えます。
+
+### How much ink survives the edit? / 髪を1本動かしたいとき、どこまで線が残るか
+
+Open the bundled [detailed monochrome drawing](examples/detailed-mono.png) at **1,122 × 1,402 px**. Set the reading threshold to **180** and follow the steps above. In CLIP STUDIO PAINT EX 4.1.4, moving one strand of hair one pixel right moved its 29 control points. The other 85,705 points stayed in place. All 6,203 strokes and 85,734 points survived saving. This checks one edit. It does not measure the time needed to retouch a page.
+
+同梱の[細密モノクロ原稿](examples/detailed-mono.png)を元寸 **1,122 × 1,402画素**、濃さのしきい値 **180** で分解しました。クリスタEX 4.1.4のオブジェクトツールで髪の線を1本だけ右へ1画素動かすと、その線の29点だけが移動し、ほかの85,705点は動きませんでした。保存後も6,203本、85,734点をすべて保持しました。髪1本を独立して動かせた例で、1ページの修正時間は測っていません。
+
+#### Counting gaps and excess ink / 欠けとはみ出しを分けて読む
+
+We compared the original and the saved full-size previews on white. At luminance ≤180, the original contains 172,130 ink pixels. Recall divides matching pixels by the original ink count. Precision divides them by the output ink count. Intersection over union (IoU) divides them by all positions marked in either image. These percentages count pixels, not complete brush strokes.
+
+元絵と保存プレビューを白地で重ね、輝度180以下を線とすると、元絵の線は172,130画素です。両方に線がある画素を、元絵の線で割ると「拾えた割合」、出力の線で割ると「元絵に合う割合」、どちらかに線がある範囲で割ると「重なり率（IoU）」になります。線の本数とは別の指標です。
+
+| Saved preview / 保存後の表示 | Match / 一致画素 | Recall / 拾えた割合 | Precision / 元絵に合う割合 | IoU / 重なり率 |
+| --- | ---: | ---: | ---: | ---: |
+| Earlier vector fit / 同アプリの調整前 | 158,566 | 92.120% | 96.675% | 89.291% |
+| v1.1.0 vectors / ベクター単独 | 162,706 | 94.525% | **98.023%** | **92.756%** |
+| v1.1.0 composite / 全層合成 | 167,905 | **97.545%** | 92.822% | 90.704% |
+
+![Missing and excess ink in three saved previews / 調整前・ベクター単独・全層合成の欠けとはみ出し](docs/assets/ink-errors.png)
+
+Restoring raster details recovered 5,199 more original pixels and added 9,702 extra pixels outside the original mask. The mean absolute luminance error across all pixels fell from 7.398 to 4.572 on a scale of 0–255. Pale shading can look closer in tone while crossing the cutoff around the edges.
+
+ラスターを戻すと、元絵の線をさらに5,199画素拾えます。同時に元絵の線の範囲から外れた画素が9,702増えます。全画素で明るさのずれを平均すると、255階調差を最大として7.398から4.572に減りました。薄い影の濃さが元に近づいても、線の縁が判定の境を越えると、はみ出しに数えられます。
+
+![IoU measured at five cutoffs on the same files / 同じ保存画像を輝度5段階で採点した重なり率](docs/assets/ink-threshold.png)
+
+We changed only the scoring cutoff. At 220, pale marks count and the composite reaches 94.42% IoU versus 77.52% for vectors. At 140 both fall below 50%. This drawing helped tune the correction strength. Results depend on the paper, screen tones, brush and drawing style.
+
+変えたのは採点時の輝度だけです。同じファイルで薄い線まで含める220では合成94.42％、ベクター単独77.52％、濃い線に絞る140では両方とも50％を下回ります。下の開発記録にある予測値と、ここで測ったクリスタ保存後の値は別です。この原稿の一部は補正の強さの調整に使いました。紙色、網点、ブラシ、画風で結果は変わります。
+
+### Development measurements / 開発段階ごとの記録
 
 #### The pilot and the clockwork swallow / 飛行士と機械仕掛けのツバメ（開発版）
 
@@ -106,11 +148,11 @@ The monochrome and detailed drawings were excluded from fitting. At luminance �
 
 白黒と細密の原稿は学習に使っていません。輝度180以下を線とすると、細密の取りこぼしは前版の14,382画素から13,564画素、はみ出しは5,495画素から5,453画素になりました。飛行士は学習に使った作例です。合成結果にはラスターの陰影が含まれます。
 
-#### Fine lines on white paper / 白地の細密線画
+#### v1.1.0 fine lines on white paper / v1.1.0 白地の細密線画
 
-Windows開発版で「元絵をレイヤー分解」をオンにし、元絵を非表示、用紙を白にしてCLIP保存します。薄い細線が多い原稿では、線の両端を固定し、線の中心・幅・不透明度を自動調整します。網点と広い塗りを保護し、重なりが多い原稿や処理量の上限を超えた場合は従来の補正に戻ります。追加設定や利用者の原稿による学習は不要です。
+The v1.1.0 Windows exporter automatically adjusts the centers, widths and opacity of fine midtone strokes while keeping their endpoints fixed. Enable layer separation, hide the source, keep white paper visible and save as CLIP. The exporter uses the previous fit for heavy shading or when the fine pass exceeds its processing budget. There is no training on user artwork.
 
-The Windows development build automatically adjusts the centers, widths and opacity of fine midtone strokes while keeping their endpoints fixed. Enable layer separation, hide the source, keep white paper visible and save as CLIP. The exporter uses the previous fit for heavy shading or when the fine pass exceeds its processing budget. There is no training on user artwork.
+Windows版v1.1.0で「元絵をレイヤー分解」をオンにし、元絵を非表示、用紙を白にしてCLIP保存します。薄い細線が多い原稿では、線の両端を固定し、線の中心・幅・不透明度を自動調整します。網点と広い塗りを保護し、重なりが多い原稿や処理量の上限を超えた場合は従来の補正に戻ります。追加設定や利用者の原稿による学習は不要です。
 
 | Detailed drawing / 細密原稿 | IoU | Missed pixels / 欠け | Extra pixels / はみ出し | Tone MAE / 濃度の平均絶対誤差 |
 | --- | ---: | ---: | ---: | ---: |
@@ -118,9 +160,9 @@ The Windows development build automatically adjusts the centers, widths and opac
 | Fine-line vectors / 改良版のベクター単独 | **92.756%** | **9,424** | **3,282** | **7.398** |
 | Fine-line composite / 改良版の合成 | 90.704% | 4,225 | 12,984 | 4.572 |
 
-クリスタEX 4.1.4の保存結果を白地・原寸で比較しました。輝度180以下を線としたときの重なり率がIoUです。合成では薄い線が残る一方、はみ出しも増えました。飛行士・白黒・鉛筆の3原稿から学習した87個の係数を細密線画の補正に使います。細密原稿自体は係数の学習から外し、一部を補正の強さの調整に使いました。この結果は1原稿での測定です。
-
 We measured the full-size preview saved by CLIP STUDIO PAINT EX 4.1.4 over white. IoU counts pixels at luminance 180 or below. The composite retained more faint lines and added more excess pixels. The new 87-coefficient model uses pilot, monochrome and pencil samples. We used crops of this detailed drawing to tune the correction strength and excluded it from coefficient fitting. The table covers one drawing.
+
+クリスタEX 4.1.4の保存結果を白地・原寸で比較しました。輝度180以下を線としたときの重なり率がIoUです。合成では薄い線が残る一方、はみ出しも増えました。飛行士・白黒・鉛筆の3原稿から学習した87個の係数を細密線画の補正に使います。細密原稿自体は係数の学習から外し、一部を補正の強さの調整に使いました。この結果は1原稿での測定です。
 
 ### macOS or Linux / macOS・Linuxの手動起動
 
@@ -162,7 +204,7 @@ Open the original in **Image library**, then enable **Separate source layers**. 
 3. Check the composite. The reported difference counts white-backed pixels with an absolute error over eight levels in any RGB channel after raster recomposition. It measures neither semantic accuracy nor the final rendering in another editor. / 合成結果に戻し、推定線幅と補正画素数を確認します。再合成後の差は白地の原稿と分解レイヤーの合成を比べ、RGBのいずれかが8階調を超えて異なる画素数です。層の意味の正しさや編集ソフトでの描画誤差は測りません。
 4. Save all layers, even when previewing one. SVG offers outlines or variable-width paths with embedded PNGs for multicolor and textured planes. PSD offers raster ink or a vector mask. Windows CLIP offers editable strokes and residual raster ink. Original size recalculates the masks at source resolution. / 保存形式を選びます。単独表示中でも全層を保存します。SVGは主線が輪郭または可変幅パス、PSDはラスターまたはベクターマスク、Windows版のCLIPは編集できるペン線と残りのラスターです。SVGの複数色やテクスチャは層別の埋め込みPNGです。元寸保存は元画像から再計算するので、表示中の解析値と異なる場合があります。
 
-All processing runs locally without a trained model, inference service or external API. / 端末内の画像処理だけで動きます。AIモデルの学習・推論や外部APIは使いません。
+Tracing and separation run locally. Windows CLIP export uses fixed coefficients calibrated from saved brush strokes. No training on your artwork or external API is required. / トレスと分解は端末内で行います。WindowsのCLIP保存では、クリスタの実描画から事前に求めた係数で線幅と濃度を補正します。利用者の原稿の学習や外部APIは不要です。
 
 ## Pick an image, then a format / 画像を選び、保存形式を指定する
 
@@ -487,6 +529,10 @@ Set `includeVectorPsd: true` on `nazori_trace_png` to also save `trace-vector-pe
 - [GitHub](https://github.com/FURUYAN1234/clip-drop) · [note](https://note.com/happy_duck780/n/n8a38199a75db)
 
 ## ChangeLog / 更新履歴
+
+### v1.1.0
+
+- Calibrated Windows CLIP brush fitting, recovery of faint lines and separate checks for editable strokes and composite tone. / WindowsのCLIP保存で、実描画に基づくブラシ補正と淡線の復元を改良。ベクター単独と合成の確認手順を追加。
 
 ### v1.0.0
 

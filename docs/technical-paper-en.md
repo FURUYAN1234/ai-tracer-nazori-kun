@@ -1,6 +1,6 @@
-# AI Tracer Nazori-kun v1.0.0 Technical Report
+# AI Tracer Nazori-kun v1.1.0 Technical Report
 
-December 11, 2026 · FURU
+December 16, 2026 · FURU
 
 ## Development addendum · December 15, 2026 · Recovering strokes for CLIP STUDIO PAINT
 
@@ -82,13 +82,21 @@ We render the unchanged, strong, weak and locally combined candidates and compar
 
 At full size, vector-only IoU was 96.901%, 89.291% and 46.731% in the same order. The edited pilot composite reached 96.719%, with 2,131 missed and 12,579 excess pixels. RGB mean absolute errors on two color composites changed as follows, 1.136 → 1.147, 0.962 → 0.969. Results depend on the artwork, brush and software version.
 
-## Development build · Fine linework and calibration on multiple drawings
+## v1.1.0 · Fine linework and calibration on multiple drawings
 
 For midtone lines on white paper with little underlying paint, the exporter fits center position, radius and opacity over six iterations. It measures tone error as well as the distance to a contrast margin on either side of the contour. Endpoint positions stay fixed. A local displacement limit keeps adjacent knots from reversing order. The extra recovery pass excludes screen dots and broad washes. The previous fit remains available for documents beyond the processing budget.
 
 We calibrated on 159,125 pilot, 83,137 monochrome and 4,683 pencil samples saved by CLIP STUDIO PAINT EX 4.1.4. Only the black vector layer was visible, with consistent brush and antialiasing settings. Each document contributes up to 160,000 contacts. Pass the three CLIP files in this order to tools/fit_clip_response.py to reproduce the 87 coefficients. The app ships the coefficients and requires no training at export time. Holding each drawing out in turn and fitting the remaining two reduced mean absolute tone error from the uncalibrated 15.09, 15.43 and 11.80 to 13.09, 11.54 and 10.38 respectively.
 
 The detailed drawing supplied no training coefficients. Three crops informed the choice of correction strength, so this is a development benchmark. Across 245,209 eligible contacts, predicted tone error fell from 11.44 to 10.83 compared with the previous fit. In a 1,122 × 1,402 full-size preview over white at luminance ≤180, vector-only IoU rose from 89.291% to 92.756%. The composite including retained lines and tones measured 90.704%. All 6,203 strokes and 85,734 points survived the edit. Moving one strand of hair one pixel right changed only its 29 points.
+
+Open the bundled [detailed monochrome drawing](../examples/detailed-mono.png) at **1,122 × 1,402 px**. Set the reading threshold to **180** and follow the steps above. In CLIP STUDIO PAINT EX 4.1.4, moving one strand of hair one pixel right moved its 29 control points. The other 85,705 points stayed in place. All 6,203 strokes and 85,734 points survived saving. This checks one edit. It does not measure the time needed to retouch a page.
+
+We compared the original and the saved full-size previews on white. At luminance ≤180, the original contains 172,130 ink pixels. Recall divides matching pixels by the original ink count. Precision divides them by the output ink count. Intersection over union (IoU) divides them by all positions marked in either image. These percentages count pixels, not complete brush strokes.
+
+Restoring raster details recovered 5,199 more original pixels and added 9,702 extra pixels outside the original mask. The mean absolute luminance error across all pixels fell from 7.398 to 4.572 on a scale of 0–255. Pale shading can look closer in tone while crossing the cutoff around the edges.
+
+We changed only the scoring cutoff. At 220, pale marks count and the composite reaches 94.42% IoU versus 77.52% for vectors. At 140 both fall below 50%. This drawing helped tune the correction strength. Results depend on the paper, screen tones, brush and drawing style.
 
 ## v1.0.0 · Separate source layers
 
@@ -99,7 +107,7 @@ Open the original in **Image library**, then enable **Separate source layers**. 
 3. Check the composite. The reported difference counts white-backed pixels with an absolute error over eight levels in any RGB channel after raster recomposition. It measures neither semantic accuracy nor the final rendering in another editor.
 4. Save all layers, even when previewing one. SVG offers outlines or variable-width paths with embedded PNGs for multicolor and textured planes. PSD offers raster ink or a vector mask. Windows CLIP offers editable strokes and residual raster ink. Original size recalculates the masks at source resolution.
 
-All processing runs locally without a trained model, inference service or external API.
+Tracing and separation run locally. Windows CLIP export uses fixed coefficients calibrated from saved brush strokes. No training on your artwork or external API is required.
 
 Directional run lengths and repetition separate wide areas from fine ink. Neighborhood hue, saturation, area and brightness votes are consolidated across connected swatches. A local color pass returns discolored samples to an independent layer.
 
