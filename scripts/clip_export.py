@@ -1140,26 +1140,22 @@ def _transfer_fringe(records, residual, edge, predicted, ink=None, *, recovered=
     if not len(y):
         return
     raw = predicted[y, x].astype(float)
-    paint = _fringe_depth(edge[y, x], raw)
-    if ink is not None:
-        # Taper compensation towards isolated pencil marks. A weak
-        # prediction alone is insufficient to erase the original mark.
-        peak = ndi.maximum_filter(np.maximum(ink, edge), 3, mode="constant")[y, x]
-        soft = np.clip((115.-peak)/15., 0., 1.)
-        paint += soft*(.96*raw-paint)
-        # Conservative upper quantile of the antialiased pen response.
-        # Leave high-contrast cores alone. Remove duplicate raster edges.
-        tone = edge[y, x].astype(float)
-        inside = np.clip((tone-72.)/6., 0., 1.)
-        rim = np.clip((tone-45.)/25., 0., 1.)*(1.-inside)
-        excess = np.clip((raw-3.)/18., 0., 1.)*np.clip((70.-raw)/14., 0., 1.)
-        paint += 24.*rim*excess*(1.-.42*soft)
-        # At the inside of a faint contour keep enough residual ink
-        # to tolerate under-rendering by the brush at its outer edge.
-        under = np.clip((118.-tone)/28., 0., 1.)*inside
-        paint -= 14.*under*np.clip((raw-28.)/35., 0., 1.)*np.clip((140.-raw)/22., 0., 1.)
-    paint *= np.clip((raw-8.)/10., 0., 1.)
     tone = edge[y, x].astype(float)
+    if ink is None:
+        paint = _fringe_depth(tone, raw)
+    else:
+        # The brush has opposite biases on either side of a thin ridge.
+        # Fit the pale shoulder separately from its darker centre. Limit
+        # the correction to a midtone band where pen response varies.
+        shoulder = np.clip((tone-45.)/19., 0., 1.)*np.clip((122.-tone)/30., 0., 1.)
+        core = np.clip(.5+(tone-75.)/7., 0., 1.)
+        confidence = np.clip((raw-8.)/22., 0., 1.)*np.clip((170.-raw)/50., 0., 1.)
+        paint = raw+confidence*(4.+shoulder*(12.-68.*core))
+        # Allow for a broadened edge when two translucent layers overlap.
+        rim = np.clip((tone-66.)/7., 0., 1.)*np.clip((76.-tone)/4., 0., 1.)
+        spill = np.clip((raw-3.)/18., 0., 1.)*np.clip((70.-raw)/14., 0., 1.)
+        paint = np.maximum(.46*raw, paint+38.*rim*spill)
+    paint *= np.clip((raw-8.)/10., 0., 1.)
     remaining = np.rint(np.maximum(0., tone-paint)*255/np.maximum(1., 255.-paint))
     take = residual[y, x] > 0
     residual[y[take], x[take]] = remaining[take].astype(np.uint8)
@@ -1246,7 +1242,7 @@ def prepare_brush_lines(records):
             else:
                 dots[box] |= mask
             support[box][mask] = 0
-        light = fit_light_lines(lines, moved, support, lower, compact=True)
+        light = fit_light_lines(lines, moved, support, lower, compact=True, fit_caps=True)
         if light is None:
             lines = balance_strokes(lines, moved, lower, fringe)
         else:

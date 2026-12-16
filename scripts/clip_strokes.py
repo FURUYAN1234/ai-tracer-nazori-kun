@@ -13,18 +13,21 @@ NEIGHBORS = ((-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1
 
 
 def skeleton_graph(skeleton):
-    nodes = {(int(y), int(x)) for y, x in np.argwhere(skeleton)}
-    graph = {}
-    for y, x in sorted(nodes):
-        neighbors = []
-        for dy, dx in NEIGHBORS:
-            neighbor = y + dy, x + dx
-            if neighbor not in nodes:
-                continue
-            if dy and dx and ((y + dy, x) in nodes or (y, x + dx) in nodes):
-                continue
-            neighbors.append(neighbor)
-        graph[y, x] = neighbors
+    # nonzero is row-major, matching the former sorted node order.
+    y, x = np.nonzero(skeleton)
+    nodes = list(zip(y.tolist(), x.tolist()))
+    graph = {node: [] for node in nodes}
+    if not nodes:
+        return graph
+    border = np.pad(skeleton.astype(bool, copy=False), 1)
+    y, x = y+1, x+1
+    for dy, dx in NEIGHBORS:
+        connected = border[y+dy, x+dx]
+        if dy and dx:
+            connected &= ~(border[y+dy, x] | border[y, x+dx])
+        for i in np.flatnonzero(connected).tolist():
+            row, col = nodes[i]
+            graph[nodes[i]].append((row+dy, col+dx))
     return graph
 
 

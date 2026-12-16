@@ -131,6 +131,85 @@ class ClipStrokesTests(unittest.TestCase):
             np.testing.assert_array_equal(full, expected[0])
             np.testing.assert_array_equal(sparse, expected[1])
 
+    def test_neighbors_match_scalar_order_on_borders_and_diagonals(self):
+        import clip_strokes as cs
+        rng = np.random.default_rng(1836)
+        for shape in ((1, 1), (1, 8), (8, 1), (27, 43)):
+            for mask in (np.zeros(shape, bool), np.ones(shape, bool),
+                         rng.random(shape) < .53):
+                nodes = set(zip(*np.nonzero(mask)))
+                ref = {}
+                for y, x in sorted(nodes):
+                    ref[y, x] = [(y+dy, x+dx) for dy, dx in cs.NEIGHBORS
+                                 if (y+dy, x+dx) in nodes
+                                 and not (dy and dx and ((y+dy, x) in nodes or
+                                                        (y, x+dx) in nodes))]
+                self.assertEqual(list(cs.skeleton_graph(mask).items()), list(ref.items()))
+
+    def test_free_tips_keep_shared_anchors_and_respect_short_chords(self):
+        import clip_refine as cr
+        pts = np.array([[0., 0.], [3., 2.], [1., 3.], [0., 0.],
+                        [9., 4.], [12., 5.], [12.1, 5.], [13., 5.]])
+        caps = np.array([0, 3, 4, 5, 6, 7])
+        limit = np.full(len(pts), .5)
+        limit[7] = .12
+        allowed = cr._cap_reach(pts, caps, limit)
+        np.testing.assert_array_equal(allowed[[0, 1, 3, 4]], 0.)
+        self.assertTrue(0. < allowed[2] <= .34)
+        self.assertTrue(0. < allowed[-1] <= .12)
+
+    def test_fitted_free_tips_stay_bounded_and_do_not_move_protected_ink(self):
+        import clip_refine as cr
+        ink = np.zeros((130, 80), np.uint8)
+        paths = []
+        for k, y in enumerate(range(5, 125, 5)):
+            ink[y, 5:64] = 98 if k % 2 else 151
+            x = np.linspace(6.1, 63.1, 15)
+            paths.append(np.column_stack((x, x*0+y+.5, np.ones(len(x)),
+                                          x*0+ink[y, 15]/225.)))
+        lower = np.zeros_like(ink)
+        lower[5, 6] = 190
+        before = np.array([q[[0, -1]] for q in paths])
+        output, preview = cr.fit_light_lines(paths, ink, np.zeros_like(ink), lower,
+                                             compact=True, fit_caps=True)
+        after = np.array([q[[0, -1]] for q in output])
+        np.testing.assert_array_equal(after[0, 0], before[0, 0])
+        displacement = np.linalg.norm((after-before)[:, :, :2], axis=2)
+        self.assertGreater(displacement.max(), .01)
+        self.assertLessEqual(displacement.max(), .340001)
+        self.assertEqual(preview.shape, ink.shape)
+
+        reverse, _ = cr.fit_light_lines(paths[::-1], ink, np.zeros_like(ink), lower,
+                                         compact=True, fit_caps=True)
+        for direct, reordered in zip(output, reverse[::-1]):
+            np.testing.assert_allclose(direct, reordered, atol=1.e-8)
+
+    def test_noncompact_fit_preserves_excluded_faint_knots(self):
+        import clip_refine as cr
+        ink = np.zeros((130, 80), np.uint8)
+        paths = []
+        for k, y in enumerate(range(5, 125, 5)):
+            ink[y, 5:64] = 98 if k % 2 else 151
+            x = np.linspace(6.1, 63.1, 15)
+            paths.append(np.column_stack((x, x*0+y+.5, np.ones(len(x)),
+                                          x*0+ink[y, 15]/225.)))
+        paths[0][4, 3] = 18./255.
+        expected = paths[0][4].copy()
+        output, _ = cr.fit_light_lines(paths, ink, np.zeros_like(ink))
+        np.testing.assert_array_equal(output[0][4], expected)
+
+    def test_fringe_compensation_preserves_uncovered_edges_without_overflow(self):
+        import clip_export as ce
+        levels = np.arange(256, dtype=np.uint8)
+        tone = np.tile(levels, (256, 1))
+        pred = tone.T.copy()
+        residual = tone.copy()
+        ce._transfer_fringe([], residual, tone, pred, ink=tone)
+        np.testing.assert_array_equal(residual[:9], tone[:9])
+        self.assertTrue((residual <= tone).all())
+        self.assertGreater(residual[65, 85], 0)
+        self.assertEqual(residual[255, 102], 0)
+
     def test_bend_is_local_even_with_short_adjacent_strokes(self):
         import clip_refine as cr
         q = np.array([[3., 4.], [2., 0.], [1., 3.], [400., 200.],

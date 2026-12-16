@@ -29,9 +29,10 @@ _RESPONSE = np.array([
 
 def brush_depth(radius, opacity, distance):
     """Predict ink on white for one locally straight part of a stroke."""
-    r, o, d = np.broadcast_arrays(radius, opacity, distance)
-    ir = np.interp(r, _RADII, np.arange(len(_RADII)))
-    io = np.interp(o, (.18, .45, 1.), (0., 1., 2.))
+    # On cross sections one radius and opacity apply to the entire row.
+    ir = np.interp(radius, _RADII, np.arange(len(_RADII)))
+    io = np.interp(opacity, (.18, .45, 1.), (0., 1., 2.))
+    r, o, d, ir, io = np.broadcast_arrays(radius, opacity, distance, ir, io)
     coverage = ndi.map_coordinates(_RESPONSE, (ir, io, 4*(r-d)), order=1, mode="nearest")
     return coverage*np.minimum(o/.18, 1.)*np.clip(1+5*(r-d), 0., 1.)
 
@@ -858,7 +859,7 @@ def _shape_fine(points, ink, eligible):
     # Leave lightly covered pixels alone even on a high-opacity path.
     # Only reduce the additional excess on wide, dark contacts.
     excess = np.clip((opacity*r-.55)/.24, 0., 1.)
-    shaped[:, 3] -= (.046+.117*excess)*ease
+    shaped[:, 3] -= (.051+.117*excess)*ease
     # Raise weak one-pixel pen ridges and limit the halo.
     weak = np.clip((.62-opacity)*6., 0., 1.)*np.clip((opacity-.22)*10., 0., 1.)
     weak *= np.clip((1.5-r)*4., 0., 1.)*np.clip((depth-69.)/10., 0., 1.)*eligible
@@ -909,7 +910,17 @@ def _knot_bend(shift, caps):
     return bend
 
 
-def fit_light_lines(lines, ink, edge, lower=None, *, compact=False):
+def _cap_reach(points, caps, reach):
+    """Bound tip travel by both the terminal chord and nearby knots."""
+    # Include the pen's own second point. An exact tie anchors closed
+    # loops and shared junctions regardless of the order of the strokes.
+    distance, _ = cKDTree(points[:, :2]).query(points[caps, :2], k=2,
+                                               distance_upper_bound=1.)
+    gap = distance[:, 1]
+    return np.minimum(reach[caps], np.clip((gap-.16)*.44, 0., .34))
+
+
+def fit_light_lines(lines, ink, edge, lower=None, *, compact=False, fit_caps=False):
     """Jointly fit thin, midtone contours using the measured brush response.
 
     Recompute the nearest spline and its neighbours halfway through.
@@ -940,12 +951,12 @@ def fit_light_lines(lines, ink, edge, lower=None, *, compact=False):
     points = base.copy()
     starts = np.r_[0, ends[:-1]]
     caps = np.r_[starts, ends-1]
-    # Keep endpoint positions and preserve direction even at very short
-    # knots. A displacement below 45% on each side cannot reverse a chord.
+    # Keep anchored tips fixed. Limiting each point to 44% of the shorter
+    # adjacent chord keeps even the shortest segment from reversing.
     lengths = np.linalg.norm(np.diff(base[:, :2], axis=0), axis=1)
     lengths[ends[:-1]-1] = np.inf
     reach = .44*np.minimum(np.r_[lengths, np.inf], np.r_[np.inf, lengths])
-    reach[caps] = 0.
+    reach[caps] = _cap_reach(base, caps, reach) if fit_caps else 0.
     best_cost = np.inf
     best = None
     # A one-pixel ridge has no second row to absorb an undershoot.
@@ -957,12 +968,15 @@ def fit_light_lines(lines, ink, edge, lower=None, *, compact=False):
     def margins(t, index):
         if compact:
             sparse = np.clip((6.-count.ravel()[index])/3., 0., 1.)
-            return np.maximum(t, 75/255.+.208+.035*sparse), np.minimum(t, 75/255.-.19)
+            return np.maximum(t, 75/255.+.208+.035*sparse), np.minimum(t, 75/255.-.183)
         return np.maximum(t, 75/255.+.21), np.minimum(t, 75/255.-.16)
 
-    steps = 4 if compact else 3
+    # Carry part of the preceding update into the next iteration.
+    # Keep the same displacement bounds relative to the original knots.
+    steps = 3
     for iteration in range(2*steps):
         if iteration % steps == 0:
+            velocity = 0.  # Discard momentum from the previous contact set.
             contacts = _brush_contacts(points, ends, ink.shape, coalesce=compact)
             if contacts is None:
                 return None
@@ -983,19 +997,24 @@ def fit_light_lines(lines, ink, edge, lower=None, *, compact=False):
                 trailing = -.5*(1.-u)*u**2
 
         def project(value):
-            return (np.bincount(i, (1-u)*value, minlength=len(points))+
-                    np.bincount(i+1, u*value, minlength=len(points)))
+            out = np.bincount(i, (1-u)*value, minlength=len(points))
+            out[1:] += np.bincount(i, u*value, minlength=len(points)-1)
+            return out
 
-        ref = points[i, 2:]+u[:, None]*(points[i+1, 2:]-points[i, 2:])
+        # Gather one coordinate at a time instead of expanding contacts
+        # into several temporary N x 2 arrays per iteration.
+        radius = points[i, 2]+u*(points[i+1, 2]-points[i, 2])
+        opacity = points[i, 3]+u*(points[i+1, 3]-points[i, 3])
         shift = points[:, :2]-anchor[:, :2]
-        delta = shift[i]*(1-u[:, None])+shift[i+1]*u[:, None]
         if compact:
             bend = _knot_bend(shift, caps)
-            delta += leading[:, None]*bend[i]+trailing[:, None]*bend[i+1]
-        dx, dy = delta.T
-        xx, yy = x-dx, y-dy
+        def offset(axis):
+            delta = shift[i, axis]*(1-u)+shift[i+1, axis]*u
+            if compact:
+                delta += leading*bend[i, axis]+trailing*bend[i+1, axis]
+            return delta
+        xx, yy = x-offset(0), y-offset(1)
         distance = np.hypot(xx, yy)
-        radius, opacity = ref.T
         depth = _fine_depth(radius, opacity, distance, angle, spacing)
         clear = np.exp(np.bincount(group, np.log1p(-depth)))
         other = clear[group]/(1-depth)
@@ -1017,9 +1036,10 @@ def fit_light_lines(lines, ink, edge, lower=None, *, compact=False):
         gain = depth/np.maximum(opacity, .1)*other
         inv = 1/np.maximum(distance, .18)
 
+        error, weight = error[group], weight[group]
         def solve(grad, position=False):
-            impulse = error[group]*grad
-            norm = project(weight[group]*grad**2)
+            impulse = error*grad
+            norm = project(weight*grad**2)
             step = project(impulse)/((.075 if compact else .12)+norm)
             if compact and position:
                 # Transpose of the two spline tangent terms. The boundary
@@ -1027,23 +1047,27 @@ def fit_light_lines(lines, ink, edge, lower=None, *, compact=False):
                 moment = (np.bincount(i, leading*impulse, minlength=len(points))
                           +np.bincount(i+1, trailing*impulse, minlength=len(points)))
                 moment[caps] = 0.
-                step[1:-1] += np.diff(moment, n=2)/(.14+norm[1:-1])
+                step += np.diff(np.pad(moment, 1), n=2)/(.14+norm)
             return step
 
         step = np.column_stack((solve(slope*xx*inv, True), solve(slope*yy*inv, True),
                                 solve(slope), solve(gain)))
         step[~eligible] = 0.
         rate = [.54, .54, .38, .34] if compact else [.55, .55, .42, .34]
-        adjust = np.clip(points-base+step*rate, -limits, limits)
+        velocity = step*rate + .21*velocity if fit_caps else step*rate
+        adjust = np.clip(points-base+velocity, -limits, limits)
         adjust[:, :2] *= np.minimum(1., reach/np.maximum(
             1.e-8, np.linalg.norm(adjust[:, :2], axis=1)))[:, None]
+        previous = points
         points = base+adjust
         points[:, 2] = np.maximum(points[:, 2], np.minimum(.8, base[:, 2]))
         points[:, 3] = np.clip(points[:, 3], .1, 1.)
+        points[~eligible] = base[~eligible]
+        if fit_caps:
+            velocity = points-previous  # Only carry the feasible displacement.
         if compact:
-            points[~eligible] = base[~eligible]
             del bend
-        del ref, shift, delta, dx, dy, xx, yy, distance, radius, opacity, depth, clear
+        del shift, xx, yy, distance, radius, opacity, depth, clear
         del other, prediction, gap, remaining, weight, error, slope, gain, inv, step, adjust
         if compact and (iteration+1) % steps == 0:
             del leading, trailing, contacts, pixels, i, u, x, y, pos, group, angle, spacing
