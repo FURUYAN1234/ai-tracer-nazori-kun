@@ -17,6 +17,27 @@ from skimage.draw import line
 
 
 class ClipStrokesTests(unittest.TestCase):
+    def test_embedded_database_roundtrip_without_filesystem_locks(self):
+        import sqlite3
+        from unittest.mock import patch
+        from clipvec import container
+        if not hasattr(sqlite3.Connection, "deserialize"):
+            self.skipTest("This build only provides the file adapter")
+        with patch.object(tempfile, "mkstemp", side_effect=OSError("no locks")):
+            doc = ClipDocument.new(73, 61)
+            doc.db.commit()
+            self.assertEqual(tuple(doc.con.execute(
+                "select CanvasWidth, CanvasHeight from Canvas").fetchone()), (73, 61))
+            self.assertEqual(doc.con.execute("pragma integrity_check").fetchone()[0], "ok")
+            doc.db.close()
+        with patch.object(container, "_MEMORY_DB", False), tempfile.TemporaryDirectory() as folder:
+            with patch.object(tempfile, "tempdir", folder):
+                doc = ClipDocument.new(73, 61)
+                doc.db.commit()
+                self.assertEqual(doc.con.execute("pragma integrity_check").fetchone()[0], "ok")
+                doc.db.close()
+                self.assertEqual(list(Path(folder).iterdir()), [])
+
     def test_light_pen_fit_targets_graded_lines_and_falls_back_on_uniform_ink(self):
         import clip_refine as cr
         from unittest.mock import patch

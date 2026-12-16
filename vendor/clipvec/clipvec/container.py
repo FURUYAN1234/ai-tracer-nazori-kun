@@ -153,15 +153,26 @@ def _rewrite_external_offsets(db_bytes: bytes, ext_offsets: dict[bytes, int]) ->
         return con.dump_bytes()
 
 
+_MEMORY_DB = all(hasattr(sqlite3.Connection, name) for name in ("serialize", "deserialize"))
+
+
 class _TempDB:
-    """Opens SQLite bytes in a temp file (sqlite3.deserialize is not available
-    everywhere) and allows dumping back to bytes."""
+    """Keep the private database in memory when supported, including on UNC paths."""
 
     def __init__(self, data: bytes):
-        fd, self.path = tempfile.mkstemp(suffix=".sqlite")
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-        self.con = sqlite3.connect(self.path)
+        self.path = self.con = None
+        try:
+            if _MEMORY_DB:
+                self.con = sqlite3.connect(":memory:")
+                self.con.deserialize(data)
+            else:
+                fd, self.path = tempfile.mkstemp(suffix=".sqlite")
+                with os.fdopen(fd, "wb") as f:
+                    f.write(data)
+                self.con = sqlite3.connect(self.path)
+        except BaseException:
+            self.close()
+            raise
 
     def __enter__(self):
         return self
@@ -173,20 +184,27 @@ class _TempDB:
         return self.con.execute(*a)
 
     def dump_bytes(self) -> bytes:
-        self.con.commit()
-        self.con.close()
-        self.con = None
-        with open(self.path, "rb") as f:
-            return f.read()
+        try:
+            self.con.commit()
+            if self.path is None:
+                return self.con.serialize()
+            self.con.close()
+            self.con = None
+            with open(self.path, "rb") as f:
+                return f.read()
+        finally:
+            self.close()
 
     def close(self):
         if self.con is not None:
             self.con.close()
             self.con = None
-        try:
-            os.remove(self.path)
-        except OSError:
-            pass
+        if self.path is not None:
+            try:
+                os.remove(self.path)
+            except OSError:
+                pass
+            self.path = None
 
 
 class ClipDB:
