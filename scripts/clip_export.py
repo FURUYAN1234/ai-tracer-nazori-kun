@@ -976,9 +976,12 @@ def _light_accents(ink, edge, rendered, *, line_limit=4000, point_limit=30000):
     labels = ids[labels]
     spans = ndi.find_objects(labels)
     excluded = _screen_cells(spans)
+    # A stroke needs two under-painted core samples. Keep every island
+    # for periodicity detection above, but skip futile geometric fits.
+    missing = np.bincount(labels[core & (rendered < 58)], minlength=len(spans)+1)
     out = []
     for idx, box in enumerate(spans, 1):
-        if idx in excluded:
+        if idx in excluded or missing[idx] < 2:
             continue
         region = labels[box] == idx
         y, x = np.nonzero(region)

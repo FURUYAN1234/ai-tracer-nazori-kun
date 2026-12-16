@@ -764,6 +764,83 @@ def adaptive_fit(samples, alpha, detail, tone):
                        evaluate_path(sparse, alpha) if sparse is not None else None, detail)
 
 
+def _simplify_group(points, arc, tone, starts, stops, pos_tol, width_tol):
+    """Split disjoint spans together. Distances restart at each pen lift."""
+    keep = np.zeros(len(points), bool)
+    a, b = starts, stops-1
+    keep[a] = keep[b] = True
+    while len(a):
+        size = b-a-1
+        valid = (size > 0) & (arc[b] > arc[a])
+        if not valid.any():
+            break
+        a, b, size = a[valid], b[valid], size[valid]
+        pos_tol, width_tol = pos_tol[valid], width_tol[valid]
+        span = arc[b]-arc[a]
+        offset = np.cumsum(size)-size
+        owner = np.repeat(np.arange(len(a)), size)
+        j = np.arange(len(owner))+(a+1-offset)[owner]
+        t = (arc[j]-arc[a][owner])/span[owner]
+        e = points[j]-(points[a][owner]+t[:, None]*(points[b]-points[a])[owner])
+        error = np.maximum(np.hypot(e[:, 0], e[:, 1])/pos_tol[owner],
+                           abs(e[:, 2])/width_tol[owner])
+        expected = tone[a][owner]+t*(tone[b]-tone[a])[owner]
+        error = np.maximum(error, abs(tone[j]-expected)/.16)
+        peak = np.maximum.reduceat(error, offset)
+        long = (peak <= 1.) & (span > 80)
+        if long.any():
+            error = np.where(long[owner], -abs(t-.5), error)
+            peak[long] = np.maximum.reduceat(error, offset)[long]
+        winners = np.flatnonzero(error == peak[owner])
+        pivot = j[winners[np.searchsorted(winners, offset)]]
+        split = (peak > 1.) | long
+        pivot = pivot[split]
+        keep[pivot] = True
+        a, b = np.concatenate((a[split], pivot)), np.concatenate((pivot, b[split]))
+        pos_tol = np.tile(pos_tol[split], 2)
+        width_tol = np.tile(width_tol[split], 2)
+    return keep
+
+
+def _candidate_batch(batch, original, detail):
+    samples = np.concatenate([s for _, s, _ in batch])
+    arc = np.concatenate([a for _, _, a in batch])
+    sizes = np.array([len(s) for _, s, _ in batch])
+    stops = sizes.cumsum()
+    starts = stops-sizes
+    levels = center_tone(original, samples)
+    tone = ndi.median_filter(levels, size=3, mode='nearest')
+    tone[starts] = levels[starts]
+    tone[stops-1] = levels[stops-1]
+    radius = np.array([np.median(s[:, 2]) for _, s, _ in batch])
+    scale = 1.32-.38*np.clip(1.5-radius, 0., 1.)-.22*detail
+    full = _simplify_group(samples, arc, tone, starts, stops, .20*scale, .24*scale)
+    sparse = _simplify_group(samples, arc, tone, starts, stops, .46*scale, .42*scale)
+    for (length, source, _), left, right in zip(batch, starts, stops):
+        dense = source[full[left:right]]
+        alt = source[sparse[left:right]]
+        if len(dense) < 4 or len(dense)-len(alt) <= .15*len(dense):
+            alt = None
+        yield length, source, dense, alt
+
+
+def _candidate_groups(paths, original, detail):
+    batch, count = [], 0
+    for length, samples, arc in paths:
+        if batch and count+len(samples) > 16384:
+            yield from _candidate_batch(batch, original, detail)
+            batch, count = [], 0
+        if len(samples) > 8192:
+            levels = center_tone(original, samples)
+            tone = ndi.median_filter(levels, size=3, mode='nearest')
+            yield length, samples, *_candidates(samples, detail, tone, arc)
+        else:
+            batch.append((length, samples, arc))
+            count += len(samples)
+    if batch:
+        yield from _candidate_batch(batch, original, detail)
+
+
 def _fit_groups(paths, alpha, original, detail):
     """Keep drawing order for ownership; share only independent work."""
     curves, indices = [], []
@@ -776,10 +853,7 @@ def _fit_groups(paths, alpha, original, detail):
 
     pixels = knots = 0
     band = None
-    for length, samples, arc in paths:
-        levels = center_tone(original, samples)
-        tone = ndi.median_filter(levels, size=3, mode='nearest')
-        full, sparse = _candidates(samples, detail, tone, arc)
+    for length, samples, full, sparse in _candidate_groups(paths, original, detail):
         w, h, _ = np.ptp(samples, axis=0)
         cost = (w+56)*(h+56)*2
         large = np.max(samples[:, 2]) > 3.

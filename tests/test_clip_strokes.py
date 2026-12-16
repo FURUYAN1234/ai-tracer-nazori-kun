@@ -110,6 +110,69 @@ class ClipStrokesTests(unittest.TestCase):
             self.assertTrue(np.any(np.all(pts == q[i], axis=1)))
         np.testing.assert_array_equal(q, original)
 
+    def test_batched_paths_match_separate_fits_across_pen_lifts(self):
+        import clip_strokes as cs
+        rng = np.random.default_rng(185)
+        source = rng.integers(0, 256, (120, 200), dtype=np.uint8)
+        paths = []
+        for n in [2, 4, 5, 100, 15, 22, 41, 9, 20, 39, 7, 3]*3:
+            q = np.column_stack((np.arange(n)+.5, rng.uniform(20, 35, n),
+                                 rng.uniform(.65, 2., n)))
+            paths.append((n, q, cs._arc_lengths(q)))
+        line = np.column_stack((np.arange(170)+.5, np.full(170, 15.), np.ones(170)))
+        paths.append((170, line, cs._arc_lengths(line)))
+        grouped = list(cs._candidate_groups(iter(paths), source, .8))
+        self.assertEqual(len(grouped), len(paths))
+        for (length, q, arc), (size, original, full, sparse) in zip(paths, grouped):
+            tone = cs.ndi.median_filter(cs.center_tone(source, q), size=3, mode='nearest')
+            expected = cs._candidates(q, .8, tone, arc)
+            self.assertEqual(length, size)
+            np.testing.assert_array_equal(original, q)
+            np.testing.assert_array_equal(full, expected[0])
+            np.testing.assert_array_equal(sparse, expected[1])
+
+    def test_bend_is_local_even_with_short_adjacent_strokes(self):
+        import clip_refine as cr
+        q = np.array([[3., 4.], [2., 0.], [1., 3.], [400., 200.],
+                      [450., 201.], [-2., 4.], [-1., 4.], [1., 5.]])
+        bend = cr._knot_bend(q, np.array([0, 2, 3, 4, 5, 7]))
+        np.testing.assert_array_equal(bend[[0, 2, 3, 4, 5, 7]], 0.)
+        np.testing.assert_array_equal(bend[[1, 6]], [[0., 7.], [1., 1.]])
+
+    def test_thin_fit_keeps_fixed_knots_and_outer_tangents(self):
+        import clip_refine as cr
+        q = np.column_stack((np.arange(10.), np.zeros(10), np.ones(10), np.full(10, .5)))
+        q[0, 0] = -40.
+        allow = np.ones(10, bool)
+        allow[6] = False
+        kept, ends, mask = cr._compact_fine(q, np.array([10]), eligible=allow)
+        self.assertIn(2., kept[:, 0])
+        for x in range(4, 9):
+            self.assertIn(x, kept[:, 0])
+        np.testing.assert_array_equal(kept[~mask], q[~allow])
+        self.assertEqual(ends.tolist(), [len(kept)])
+
+    def test_compact_solver_protects_lower_layer_and_ignores_pen_lifts(self):
+        import clip_refine as cr
+        ink = np.zeros((110, 66), np.uint8)
+        lines = []
+        for y in range(6, 106, 5):
+            x = np.arange(5, 55)
+            ink[y, x] = np.where(x < 30, 95, 150)
+            lines.append(np.column_stack((x+.5, x*0+y+.5, np.ones(50), ink[y, x]/225.)))
+        lower = np.zeros_like(ink)
+        lower[6, 13] = 155
+        lines[0][8, 2] = .7
+        original = np.concatenate(lines)
+        result, render = cr.fit_light_lines(lines, ink, np.zeros_like(ink), lower, compact=True)
+        self.assertEqual(len(result), len(lines))
+        self.assertLess(sum(map(len, result)), len(original))
+        self.assertTrue(np.any(np.all(result[0] == lines[0][8], axis=1)))
+        self.assertGreater(np.sum((render >= 75) & (ink >= 75)), 950)
+        for raw, fitted in zip(lines, result):
+            np.testing.assert_array_equal(raw[[0, -1], :2], fitted[[0, -1], :2])
+        np.testing.assert_array_equal(original, np.concatenate(lines))
+
     def test_fine_stamp_reduction_keeps_best_and_first_tie(self):
         import clip_refine as cr
         keys = np.array([13, 4, 4, 17, 13, 4])
