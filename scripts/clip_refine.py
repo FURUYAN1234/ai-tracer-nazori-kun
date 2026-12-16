@@ -251,6 +251,18 @@ def optimize_profiles(lines, ink, lower, rounds=3):
     return [result[i:j] for i, j in zip(np.r_[0, ends[:-1]], ends)]
 
 
+def _best_stamps(keys, quality):
+    """One stable sort per block. Resolve equal maxima in drawing order."""
+    order = np.argsort(keys, kind="stable")
+    if not len(order):
+        return order
+    starts = np.r_[0, np.flatnonzero(np.diff(keys[order]))+1]
+    levels = quality[order]
+    best = np.maximum.reduceat(levels, starts)
+    winners = np.flatnonzero(levels == np.repeat(best, np.diff(np.r_[starts, len(order)])))
+    return order[winners[np.searchsorted(winners, starts)]]
+
+
 def _brush_contacts(points, ends, shape):
     """Return the closest spline sample per stroke and pixel, including caps."""
     h, w = shape
@@ -279,13 +291,14 @@ def _brush_contacts(points, ends, shape):
     line = np.searchsorted(ends, seg, side="right")
     keys, stamps = [], []
     count = 0
-    span = np.arange(-4, 5)
+    spans = tuple(np.arange(-n, n+1) for n in range(5))
     for offset in range(0, len(seg), 8192):
         part = slice(offset, offset+8192)
         cx, cy = centers[part].T
+        rr = np.minimum(3.6, radius[part]+.28)
+        span = spans[int(np.floor(rr.max()+.5))]
         xx = np.floor(cx).astype(np.int32)[:, None]+span
         yy = np.floor(cy).astype(np.int32)[:, None]+span
-        rr = np.minimum(3.6, radius[part]+.28)
         row, sy, sx = np.nonzero(((xx+.5-cx[:, None])**2)[:, None, :]
                                  + ((yy+.5-cy[:, None])**2)[:, :, None] <= rr[:, None, None]**2)
         x, y = xx[row, sx], yy[row, sy]
@@ -295,8 +308,7 @@ def _brush_contacts(points, ends, shape):
         # Most duplicate samples occur within one small batch.
         dist = np.hypot(x[valid]+.5-centers[k, 0], y[valid]+.5-centers[k, 1])
         quality = radius[k]-dist
-        order = np.lexsort((-quality, key))
-        pick = order[np.r_[True, np.diff(key[order]) != 0]] if len(key) else order
+        pick = _best_stamps(key, quality)
         count += len(pick)
         if count > 1200000:
             return None
@@ -309,8 +321,7 @@ def _brush_contacts(points, ends, shape):
     dx = pixel % w+.5-centers[sample, 0]
     dy = pixel//w+.5-centers[sample, 1]
     d = np.hypot(dx, dy)
-    order = np.lexsort((d-radius[sample], key))
-    take = order[np.r_[True, np.diff(key[order]) != 0]]
+    take = _best_stamps(key, radius[sample]-d)
     sample = sample[take]
     return (pixel[take], seg[sample], u[sample], dx[take], dy[take])
 
@@ -820,7 +831,57 @@ def _light_page(lines, ink):
             and np.mean(points[:, 2] <= 1.6) > .75 and points[:, 2].max() <= 3.2)
 
 
-def fit_light_lines(lines, ink, edge, lower=None):
+def _shape_fine(points, ink, eligible):
+    """Concentrate weak midtone dabs without widening the translucent edge."""
+    r, opacity = points[:, 2:].T
+    x, y = np.floor(points[:, :2]).astype(int).T
+    core = ink[y.clip(0, len(ink)-1), x.clip(0, ink.shape[1]-1)]
+    # Avoid isolated highlights, substantial fills and broad dark strokes.
+    weight = (np.clip((.53-opacity)*7., 0., 1.)*np.clip((opacity-.27)*11., 0., 1.)
+              *np.clip((1.85-r)*3., 0., 1.)*np.clip((r-.73)*9., 0., 1.)
+              *np.clip((core.astype(float)-70.)/16., 0., 1.))
+    weight *= eligible
+    shaped = points.copy()
+    shaped[:, 2] -= .043*weight
+    shaped[:, 3] += .052*weight
+    # Reduce excess fill where the fitted brush is already opaque but
+    # the source is a midtone. Preserve dark cores and pale endpoints.
+    depth = core.astype(float)
+    ease = (np.clip((opacity-.49)*10., 0., 1.)*np.clip((165.-depth)/35., 0., 1.)
+            *np.clip((depth-74.)/15., 0., 1.)*eligible)
+    # Leave lightly covered pixels alone even on a high-opacity path.
+    # Only reduce the additional excess on wide, dark contacts.
+    excess = np.clip((opacity*r-.55)/.24, 0., 1.)
+    shaped[:, 3] -= (.033+.066*excess)*ease
+    return shaped
+
+
+def _compact_fine(points, ends):
+    """Drop isolated redundant knots, keeping two handles at each end."""
+    allowed = np.ones(len(points), bool)
+    starts = np.r_[0, ends[:-1]]
+    allowed[np.r_[starts, starts+1, ends-2, ends-1]] = False
+    i, = np.nonzero(allowed)
+    a, b, c = points[i-1], points[i], points[i+1]
+    left = np.linalg.norm((b-a)[:, :2], axis=1)
+    right = np.linalg.norm((c-b)[:, :2], axis=1)
+    total = left+right
+    t = left/np.maximum(total, 1.e-8)
+    error = np.abs(b-a-t[:, None]*(c-a))
+    # A short chord and nearly constant radius/opacity limit brush drift.
+    redundant = ((total <= 5.) & (np.minimum(left, right) > .2) &
+                 (np.linalg.norm(error[:, :2], axis=1) <= .092) &
+                 (error[:, 2] <= .055) & (error[:, 3] <= .034))
+    # Removing a knot can also change the spline tangents either side.
+    for u, v in ((a-points[i-2], b-a), (c-b, points[i+2]-c)):
+        u, v = u[:, :2], v[:, :2]
+        redundant &= (u*v).sum(axis=1) > .6*np.linalg.norm(u, axis=1)*np.linalg.norm(v, axis=1)
+    allowed[i] = redundant
+    drop = allowed & ~np.roll(allowed, 1)
+    return points[~drop], ends-np.cumsum(drop)[ends-1]
+
+
+def fit_light_lines(lines, ink, edge, lower=None, *, compact=False):
     """Jointly fit thin, midtone contours using the measured brush response.
 
     Recompute the nearest spline and its neighbours halfway through.
@@ -844,6 +905,7 @@ def fit_light_lines(lines, ink, edge, lower=None):
         x, y = np.floor(base[:, :2]).astype(int).T
         nearby = ndi.maximum_filter(fixed, 3, mode="constant")
         eligible &= nearby[y.clip(0, len(ink)-1), x.clip(0, ink.shape[1]-1)] < 75
+        del nearby, fixed
     starts = np.r_[0, ends[:-1]]
     caps = np.r_[starts, ends-1]
     # Keep endpoint positions and preserve direction even at very short
@@ -891,7 +953,7 @@ def fit_light_lines(lines, ink, edge, lower=None):
         # The cost of untouched pixels is constant. Subtract their
         # blank prediction to compare different contact sets fairly.
         cost = .24*np.sum(prediction*(prediction-2*tone))
-        cost += .76*(remaining@remaining-goal[inside]@goal[inside])
+        cost += .76*(np.sum(remaining**2)-np.sum(goal[inside]**2))
         if cost < best_cost:
             best_cost, best = cost, points.copy()
         weight = .24+.76*(remaining != 0.)
@@ -914,6 +976,9 @@ def fit_light_lines(lines, ink, edge, lower=None):
         points = base+adjust
         points[:, 2] = np.maximum(points[:, 2], np.minimum(.8, base[:, 2]))
         points[:, 3] = np.clip(points[:, 3], .1, 1.)
+    original_ends = ends
+    if compact:
+        points, ends = _compact_fine(_shape_fine(points, target, eligible), ends)
     rendered = _fine_render(points, ends, ink.shape)
     if rendered is None:
         return None
@@ -925,10 +990,12 @@ def fit_light_lines(lines, ink, edge, lower=None):
         lo = np.maximum(t, 75/255.+.21)
         hi = np.minimum(t, 75/255.-.16)
         delta = np.where(inside, np.minimum(0., v-lo), np.maximum(0., v-hi))
-        return .24*np.sum(v*(v-2*t))+.76*(delta@delta-lo[inside]@lo[inside])
+        return .24*np.sum(v*(v-2*t))+.76*(np.sum(delta**2)-np.sum(lo[inside]**2))
 
     if best is not None and score(rendered) > best_cost:
-        alternate = _fine_render(best, ends, ink.shape)
+        best, best_ends = (_compact_fine(_shape_fine(best, target, eligible), original_ends)
+                           if compact else (best, original_ends))
+        alternate = _fine_render(best, best_ends, ink.shape)
         if alternate is not None and score(alternate) < score(rendered):
-            points, rendered = best, alternate
+            points, ends, rendered = best, best_ends, alternate
     return np.split(points, ends[:-1]), rendered

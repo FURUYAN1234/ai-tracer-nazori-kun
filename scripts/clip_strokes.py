@@ -392,14 +392,44 @@ def fit_path(path, distance, limit, caps=(True, True)):
     return points
 
 
-def simplify(points, pos_tol, width_tol, tone=None):
-    length = np.r_[0, np.cumsum(np.linalg.norm(np.diff(points[:, :2], axis=0), axis=1))]
+def _arc_lengths(points):
+    return np.r_[0., np.cumsum(np.linalg.norm(np.diff(points[:, :2], axis=0), axis=1))]
+
+
+def simplify(points, pos_tol, width_tol, tone=None, *, arc=None):
+    length = _arc_lengths(points) if arc is None else arc
+    # The many tiny terminal spans are cheaper to evaluate as scalar
+    # samples. Keep the vector path for long sections of a stroke.
+    samples = points.tolist() if len(points) <= 8192 else None
+    distances = length.tolist() if samples is not None else length
+    levels = None if tone is None or samples is None else np.asarray(tone).tolist()
     keep = [0, len(points) - 1]
     pending = [(keep[0], keep[-1])]
     while pending:
         a, b = pending.pop()
-        span = length[b] - length[a]
+        span = distances[b] - distances[a]
         if b - a <= 1 or not span:
+            continue
+        if samples is not None and b-a <= 18 and span <= 80:
+            x, y, width = samples[a][:3]
+            dx, dy, dw = samples[b][0]-x, samples[b][1]-y, samples[b][2]-width
+            maximum = 1.
+            pivot = None
+            for j in range(a+1, b):
+                f = (distances[j]-distances[a])/span
+                px, py, w = samples[j][:3]
+                err = max(hypot(px-(x+f*dx), py-(y+f*dy))/pos_tol,
+                          abs(w-(width+f*dw))/width_tol)
+                if levels is not None:
+                    err = max(err, abs(levels[j]-(levels[a]+f*(levels[b]-levels[a])))/.16)
+                if err > maximum:
+                    maximum, pivot = err, j
+            if pivot is not None:
+                keep.append(pivot)
+                if pivot-a > 1:
+                    pending.append((a, pivot))
+                if b-pivot > 1:
+                    pending.append((pivot, b))
             continue
         t = (length[a + 1:b] - length[a]) / span
         error = points[a + 1:b] - (points[a] + t[:, None] * (points[b] - points[a]))
@@ -604,11 +634,12 @@ def adaptive_fit(samples, alpha, detail, tone):
     radius = np.median(samples[:, 2])
     fine = np.clip(1.5-radius, 0., 1.)
     scale = 1.32-.38*fine-.22*detail
-    full = simplify(samples, .20*scale, .24*scale, tone)
+    arc = _arc_lengths(samples)
+    full = simplify(samples, .20*scale, .24*scale, tone, arc=arc)
     fitted = evaluate_path(full, alpha)
     if len(full) < 4:
         return fitted
-    sparse = simplify(samples, .46*scale, .42*scale, tone)
+    sparse = simplify(samples, .46*scale, .42*scale, tone, arc=arc)
     saved = len(full)-len(sparse)
     if saved <= .15*len(full):
         return fitted

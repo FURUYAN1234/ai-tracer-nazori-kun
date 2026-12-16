@@ -17,6 +17,83 @@ from skimage.draw import line
 
 
 class ClipStrokesTests(unittest.TestCase):
+    def test_fine_knot_reduction_preserves_corners_taper_and_caps(self):
+        import clip_refine as cr
+        q = np.column_stack((np.arange(13.), np.zeros(13), np.ones(13), np.full(13, .5)))
+        q[3, 1] = 1
+        q[6, 2] = .65
+        q[10, 3] = .24
+        original = q.copy()
+        pts, ends = cr._compact_fine(q, np.array([len(q)]))
+        self.assertLess(len(pts), len(q))
+        self.assertEqual(ends.tolist(), [len(pts)])
+        for i in (0, 1, 3, 6, 10, 11, 12):
+            self.assertTrue(np.any(np.all(pts == q[i], axis=1)))
+        np.testing.assert_array_equal(q, original)
+
+    def test_fine_stamp_reduction_keeps_best_and_first_tie(self):
+        import clip_refine as cr
+        keys = np.array([13, 4, 4, 17, 13, 4])
+        score = np.array([.2, .1, .2, .3, .6, .2])
+        np.testing.assert_array_equal(cr._best_stamps(keys, score), [2, 4, 3])
+        self.assertEqual(len(cr._best_stamps(keys[:0], score[:0])), 0)
+
+    def test_half_tone_spill_correction_is_bounded(self):
+        import clip_export as ce
+        edge = np.array([[70, 70, 70, 0, 118, 34]], np.uint8)
+        pred = np.array([[6, 15, 42, 30, 75, 40]], np.uint8)
+        adjusted = ce._fringe_depth(edge, pred)
+        np.testing.assert_array_equal(adjusted[0, [0, 3, 4, 5]], [6, 30, 75, 40])
+        self.assertGreater(adjusted[0, 2], 42)
+        self.assertLessEqual(adjusted[0, 2], 50)
+        self.assertEqual(pred[0, 2], 42)
+
+    def test_faint_accents_require_supported_graded_run(self):
+        import clip_export as ce
+        ink = np.zeros((36, 40), np.uint8)
+        edge = np.zeros_like(ink)
+        edge[8, 5:12] = [48, 64, 70, 68, 71, 65, 47]
+        edge[15, 8:10] = [53, 71]
+        edge[21, 4:13] = 73
+        edge[28, 5:12] = edge[8, 5:12]
+        pred = np.zeros_like(ink)
+        pred[28, 5:12] = 56
+        line, = ce._light_accents(ink, edge, pred)
+        self.assertTrue(np.all(line[:, 1] == 8.5))
+        self.assertLessEqual(line[:, 3].max(), .40)
+
+        self.assertEqual(ce._light_accents(ink, edge, pred, point_limit=3), [])
+        self.assertEqual(ce._light_accents(ink, edge, pred, line_limit=0), [])
+
+    def test_fine_compensation_protects_ineligible_points_and_dark_ink(self):
+        import clip_refine as cr
+        q = np.array([[.5, .5, 1., .4], [1.5, .5, 1., .4],
+                      [2.5, .5, 1., .7], [3.5, .5, 1., .4]])
+        mask = np.array([True, False, True, True])
+        ink = np.array([[100, 100, 235, 20]], np.uint8)
+        adjusted = cr._shape_fine(q, ink, mask)
+        np.testing.assert_array_equal(adjusted[1:], q[1:])
+        self.assertLess(adjusted[0, 2], q[0, 2])
+        self.assertGreater(adjusted[0, 3], q[0, 3])
+        np.testing.assert_array_equal(adjusted[:, :2], q[:, :2])
+
+    def test_fringe_fades_continuously_across_ink_threshold(self):
+        import clip_export as ce
+        edge = np.arange(65, 87, dtype=np.uint8)
+        paint = ce._fringe_depth(edge, np.full_like(edge, 42))
+        self.assertLess(np.max(np.abs(np.diff(paint))), 1.)
+        self.assertEqual(paint[-1], 42.)
+
+    def test_short_span_solver_keeps_tone_peak_and_long_flat_span(self):
+        import clip_strokes as cs
+        q = np.column_stack((np.arange(9.), np.zeros(9), np.ones(9)))
+        tone = np.zeros(9)
+        tone[4] = 1.
+        curve = cs.simplify(q, .2, .24, tone, arc=cs._arc_lengths(q))
+        np.testing.assert_array_equal(curve[:, 0], [0, 3, 4, 5, 8])
+        q[:, 0] *= 12
+        np.testing.assert_array_equal(cs.simplify(q, .2, .24)[:, 0], [0, 48, 96])
+
     def test_embedded_database_roundtrip_without_filesystem_locks(self):
         import sqlite3
         from unittest.mock import patch

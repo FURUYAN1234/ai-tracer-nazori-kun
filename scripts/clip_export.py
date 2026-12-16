@@ -954,9 +954,11 @@ def residual_ridges(records, residual, moved, protected, lower=None):
     return lines, plane
 
 
-def _light_accents(ink, edge, rendered):
+def _light_accents(ink, edge, rendered, *, line_limit=4000, point_limit=30000):
     """Recover short, graded pen marks only where the fitted paths fall short."""
-    core = edge >= 75
+    if line_limit <= 0 or point_limit < 2:
+        return []
+    core = edge >= 62
     low = edge >= 44
     if not core.any() or low.sum() > 450000:
         return []
@@ -991,7 +993,8 @@ def _light_accents(ink, edge, rendered):
         if np.ptp(xy@(axis[::-1]*[-1., 1.])) > 2.25:
             continue
         order = np.argsort(proj)
-        pick = order[z[order] >= 75]
+        faint = z.max() < 75
+        pick = order[z[order] >= (62 if faint else 75)]
         if len(pick) < 2:
             pick = order[z[order] >= 52]
             if len(pick) < 2:
@@ -1002,24 +1005,52 @@ def _light_accents(ink, edge, rendered):
             pick = [g[np.argmax(z[g])] for g in groups]
         if len(pick) < 2 or np.max(np.diff(proj[pick])) > 1.8:
             continue
-        strong = z[pick] >= 75
+        strong = z[pick] >= (62 if faint else 75)
         existing = rendered[box][y[pick], x[pick]]
+        if faint and (strong.sum() < 4 or np.ptp(proj[pick]) < 3.
+                      or np.max(existing) >= 22 or np.ptp(z) < 18):
+            continue
         need = strong & (existing < 58)
         if (need.sum() < 2 or np.ptp(proj[pick]) < 1.4 or np.any(existing >= 75)
                 or np.max(np.linalg.norm(np.diff(xy[pick], axis=0), axis=1)) > 1.5):
             continue
         tone = np.clip(z[pick]*(1.52/255.), .22, .98)
         opacity = np.where(need, np.maximum(.57, tone*.95), tone*.26)
+        if faint:
+            opacity = np.minimum(.40, tone*.88)
         opacity *= (255.-existing)/255.
+        if len(pick) > point_limit:
+            continue
         out.append(np.column_stack((xy[pick], np.full(len(pick), .82), opacity)))
+        point_limit -= len(pick)
+        if len(out) >= line_limit or point_limit < 2:
+            break
     return out
 
 
-def _transfer_fringe(records, residual, edge, predicted):
+def _fringe_depth(edge, predicted):
+    """Estimate extra brush coverage at pale edges, in 8-bit ink levels."""
+    depth = predicted.astype(float)
+    shoulder = np.minimum(np.clip((depth-8.)/21., 0., 1.),
+                          np.clip((75.-depth)/20., 0., 1.))
+    tone = edge.astype(float)
+    return (depth+8.*shoulder*np.clip((tone-34.)/24., 0., 1.)
+            *np.clip((80.-tone)/12., 0., 1.))
+
+
+def _transfer_fringe(records, residual, edge, predicted, ink=None):
     # edge contains only neutral pixels with one owner over white. Leave
     # the part that is still needed to reproduce the original composite.
-    y, x = np.nonzero((edge > 0) & (predicted >= 18))
-    paint = predicted[y, x].astype(float)
+    y, x = np.nonzero((edge > 0) & (predicted >= 8))
+    raw = predicted[y, x].astype(float)
+    paint = _fringe_depth(edge[y, x], raw)
+    if ink is not None:
+        # Taper compensation towards isolated pencil marks. A weak
+        # prediction alone is insufficient to erase the original mark.
+        peak = ndi.maximum_filter(np.maximum(ink, edge), 3, mode="constant")[y, x]
+        soft = np.clip((115.-peak)/15., 0., 1.)
+        paint += soft*(.96*raw-paint)
+    paint *= np.clip((raw-8.)/10., 0., 1.)
     tone = edge[y, x].astype(float)
     remaining = np.rint(np.maximum(0., tone-paint)*255/np.maximum(1., 255.-paint))
     take = residual[y, x] > 0
@@ -1099,23 +1130,22 @@ def prepare_brush_lines(records):
                 contrast = tone-ndi.minimum_filter(tone, 3, mode="constant")
                 mask &= (tone < 38) | (contrast < 18)
             support[box][mask] = 0
-        light = fit_light_lines(lines, moved, support, lower)
+        light = fit_light_lines(lines, moved, support, lower, compact=True)
         if light is None:
             lines = balance_strokes(lines, moved, lower, fringe)
         else:
             lines, predicted = light
-            accents = _light_accents(moved, support, predicted)
+            accents = _light_accents(moved, support, predicted,
+                                     line_limit=min(4000, 30000-len(lines)),
+                                     point_limit=min(30000, 180000-sum(map(len, lines))))
             if accents:
                 coverage = _fine_render(np.concatenate(accents), np.cumsum(list(map(len, accents))),
                                         moved.shape)
                 if coverage is not None:
                     lines.extend(accents)
                     predicted = 255-((255-predicted.astype(np.uint16))*(255-coverage)+127)//255
-            owned = ndi.maximum_filter(moved, 3, mode="constant") > 0
-            if accents and coverage is not None:
-                owned |= coverage >= 18
-            support[~owned] = 0
-            _transfer_fringe(records, residual, support, predicted)
+            # Use the actual predicted footprint, including curved caps.
+            _transfer_fringe(records, residual, support, predicted, moved)
     return lines, residual
 
 
