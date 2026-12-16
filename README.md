@@ -460,6 +460,7 @@ Set `includeVectorPsd: true` on `nazori_trace_png` to also save `trace-vector-pe
 | Monogatari Buzz Maker / 物語バズメーカー | Use public topics as material for comics, videos, or fiction. / 公開WebやRSSの話題を漫画・動画・小説の企画にまとめます。 | [Web](https://furuyan1234.github.io/viral-radar/) · [GitHub](https://github.com/FURUYAN1234/viral-radar) · [Guide / 解説](https://note.com/happy_duck780/n/ncc593101d77f) |
 | Narrated Video Maker / ナレーション動画メーカー | Make videos with Japanese narration and subtitles. / 日本語のナレーション・字幕・映像を合わせて動画を作ります。 | [GitHub / 配布](https://github.com/FURUYAN1234/gemini-narration-studio) · [Guide / 解説](https://note.com/happy_duck780/n/n97d49c1c98b1) |
 | FURU Animation Studio / アニメ制作スタジオ | Animate manga with dialogue, music and sound effects / 漫画の人物を動かし、台詞・劇伴・効果音を合わせる | [GitHub](https://github.com/FURUYAN1234/furu-animation-studio) · [Guide / 解説](https://note.com/happy_duck780/n/nf9a11835069c) |
+| FURU Voice Lens | Two-model speaker comparison / 2モデルによる声紋照合 | [GitHub](https://github.com/FURUYAN1234/furu-voice-lens) · [Guide / 解説](https://note.com/happy_duck780/n/n500688eb2cb5) |
 | AI Image Bridge | Edit CLIP STUDIO PAINT EX layers from text prompts. / CLIP STUDIO PAINT EXのレイヤーを文章の指示で編集します。 | [GitHub / 配布](https://github.com/FURUYAN1234/ai-image-bridge) · [Guide / 解説](https://note.com/happy_duck780/n/n6747a089fce7) |
 
 ## ComfyUI workflows / ComfyUIワークフロー
