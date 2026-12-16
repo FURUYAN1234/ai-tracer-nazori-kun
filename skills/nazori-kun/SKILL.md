@@ -3,7 +3,7 @@ name: nazori-kun
 description: Use AI Tracer Nazori-kun (AIトレーサー なぞり君) to trace an illustration, recover flat colors, separate line, tone and shadow layers, preview replay, export PNG, PSD, SVG or JSON, save editable CLIP on Windows, or process a local PNG through MCP.
 ---
 
-# AI Tracer Nazori-kun v1.1.0
+# AI Tracer Nazori-kun v1.2.0
 
 Use the [web app](https://furuyan1234.github.io/ai-tracer-nazori-kun/) for interactive tracing, palettes, and replay. Use the [official source and manual](https://github.com/FURUYAN1234/ai-tracer-nazori-kun) for local installation and MCP setup. Choose Japanese or English from the header. The tracing engine processes supplied pixels locally and needs no inference API or API key.
 
@@ -35,6 +35,8 @@ Choose PNG for final pixels, **SVG (outlines)** to edit the silhouette, and **SV
 3. Verify the downloaded `.clip`. Look for **ペン線（ベクター）** (editable strokes), remaining raster ink, separate color fills when present, the hidden original, and paper. When CLIP STUDIO PAINT is available, open the file and use the Object tool to select a stroke or the Line Width tool to adjust it. Report the check actually performed.
 
 Use the Windows local app's save menu for CLIP. If the option is absent, check that the browser is on the loopback address and that the current local version is running. If first setup was interrupted, reconnect and double-click the same batch again. Save any open project before replacing an earlier local session.
+
+For scripted opening with the standard PAINT installation, use the source folder's `tools/open-clip-windows.ps1 -LiteralPath 'C:\Art\Drawing.clip'` with an existing copy on a local fixed drive. The helper normalizes Windows separators. Save the copy, reopen it, and confirm that the vector layer still allows selecting an individual stroke before continuing.
 
 ## Use local MCP for a PNG
 

@@ -1,4 +1,4 @@
-# AI Tracer Nazori-kun / AIトレーサー なぞり君 v1.1.0
+# AI Tracer Nazori-kun / AIトレーサー なぞり君 v1.2.0
 
 [![Open the web app / Webアプリを開く](docs/assets/button-open.png)](https://furuyan1234.github.io/ai-tracer-nazori-kun/)
 <a href="https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/heads/main.zip"><img src="docs/assets/button-download-zip.png" alt="Download the Windows source ZIP / Windows向けソースZIPをダウンロード" width="232" height="53"></a>
@@ -32,7 +32,47 @@ Launch the Windows app from `start_nazori.bat`, trace an illustration, and selec
 
 In CLIP STUDIO PAINT, select **ペン線（ベクター）** and use the Object tool to move a fitted stroke or the Line Width tool to adjust it. Separate raster layers hold the remaining black areas, the color fills, the hidden original and the paper. If an original-size export exceeds the processing limits, switch to **Preview size**. The local service keeps the artwork on your computer. / クリスタで **ペン線（ベクター）** を選び、オブジェクトツールで線を動かしたり、線幅修正で太さを変えたりできます。残りの線とベタ、色別の塗り、非表示の元絵、用紙は別レイヤーです。元寸が処理の上限を超えるときは **プレビュー寸法** を選びます。原稿は端末内で処理します。
 
-## v1.1.0 · Editing fine pen strokes in CLIP STUDIO PAINT / 細い線をクリスタで直す
+## v1.2.0 · From a hairline to an editable stroke / 髪の細い線を一本ずつ編集する
+
+Open the bundled [clockmaker drawing](examples/detailed-mono.png) in the Windows app, select **Separate source layers**, then save an original-size CLIP. In CLIP STUDIO PAINT, hide the original and select a strand with the Object tool. The vector layer contains **9,703 strokes and 88,591 control points**. Both counts survived two saves and a reopen. / Windows版の画像一覧から[時計職人の原稿](examples/detailed-mono.png)を開き、**元絵をレイヤー分解**をオンにして元寸でCLIP保存します。クリスタで元絵を非表示にし、オブジェクトツールで前髪の線を選べます。この原稿では**9,703本の筆線と88,591個の制御点**を、保存、再読込、再保存の後も保持しました。
+
+![Ink overlap and hairline recall / 線の重なりと極細線保持率](docs/assets/clip-ink-120.png)
+
+At 100% zoom in CLIP STUDIO PAINT EX 4.1.4, we counted pixels at luminance ≤180 on white paper. The 1,122 × 1,402 px original has 172,130 ink pixels. IoU = matched ÷ (matched + missing + extra). Recall uses original ink as its denominator, precision uses output ink. / CLIP STUDIO PAINT EX 4.1.4で1,122 × 1,402画素の原稿を100％表示し、白地で輝度180以下を線と判定しました。元絵の線は172,130画素。IoUは一致画素を「一致＋欠け＋はみ出し」で割った値です。再現率は元絵、適合率は出力の線を分母にします。
+
+| Visible layers / 表示する層 | Matched / 一致 | Missing / 欠け | Extra / はみ出し | IoU |
+| --- | ---: | ---: | ---: | ---: |
+| Vectors on paper / ペン線と用紙 | 168,080 | 4,050 | 2,659 | **96.162%** |
+| Composite, source hidden / 元絵を除く全層 | 170,544 | 1,586 | 4,075 | **96.787%** |
+
+For hairlines we sampled the skeleton within one pixel of the background, with at most four ink pixels in its 3 × 3 neighborhood. Vectors covered 79,139 of 80,386 samples and the composite covered 79,915. The mean absolute error in luminance was 7.747 and 5.226 on a 0–255 scale. / 極細線は、元絵の中心線のうち、背景までの距離が1画素以内で、周囲3 × 3画素に中心を含めて線が4画素以下の場所です。80,386画素のうち単独で79,139画素、合成で79,915画素が残りました。全画素での輝度の平均絶対誤差は、0〜255の尺度で単独7.747、合成5.226です。
+
+![IoU at five luminance cutoffs / 輝度の上限とIoU](docs/assets/clip-threshold-120.png)
+
+The same output scores differently when pale ink is included. At 220, the composite retains more faint detail. This drawing informed tuning. / 同じ描画でも、淡い線をどこまで数えるかでIoUは変わります。上限を220にすると、薄い影や網点を含む合成の特徴がよく表れます。この原稿は補正の調整にも使用しました。
+
+### How the brush is fitted / 筆線の位置と濃さを決める仕組み
+
+The exporter follows the skeleton, checks tangent continuity at junctions and models how brush footprints overlap. On pale, narrow contours it jointly adjusts subpixel positions, width and opacity. Aligned repair samples form a single stroke. Screen dots stay on a separate raster layer. / 中心線をたどり、交差では接線方向の連続性を調べます。クリスタで測ったブラシの濃度応答を使い、細い中間調の線では画素より細かい位置、線幅、不透明度を一緒に調整します。方向のそろう補正点は一本の線にまとめ、網点は別のラスター層に残します。線の縁ではベクターと下層の濃度が重なる分を補正します。
+
+| Test region / 試験図の部位 | Vector IoU / 単独 | Composite IoU / 合成 |
+| --- | ---: | ---: |
+| Curves / 曲線 | 90.213% | 90.475% |
+| Intersections / 交差 | 88.922% | 90.698% |
+| Screen-tone region / 網点を含む部分 | 88.030% | 96.704% |
+| Spirals and rays / 渦巻きと放射線 | 89.538% | 89.726% |
+
+On the clockmaker drawing the median for stroke reconstruction alone was **7.887 s** across five runs on one Windows PC. Startup, decoding, writing and opening the file are excluded. / 時計職人の原稿で、線の復元処理（`prepare_brush_lines`）は同一のWindows PCで5回測った中央値が**7.887秒**でした。アプリ起動、入力の展開、ファイルの書き込み、クリスタの表示は含みません。
+
+For scripted opening on Windows, [open-clip-windows.ps1](tools/open-clip-windows.ps1) accepts an absolute path to a local .clip file and normalizes separators before starting PAINT in its default installation folder. / Windowsでスクリプトから開くときは、固定ドライブ上のCLIPファイルの絶対パスを指定すると、区切り文字を統一して標準のインストール先のクリスタに渡せます。
+
+```powershell
+.\tools\open-clip-windows.ps1 -LiteralPath 'C:\Art\Clockmaker.clip'
+```
+
+## Archived measurements · v1.1.0 / 旧版の実測記録（v1.1.0）
+
+### v1.1.0 · Editing fine pen strokes in CLIP STUDIO PAINT / 細い線をクリスタで直す
 
 Start the Windows app with `start_nazori.bat`. Open an original in **Image library**, enable **Separate source layers** and export an original-size **.clip**. Keep the original hidden and use white paper. The Windows exporter looks for pale lines across layers, checks whether fragments follow the same curve and fits the brush width and opacity together. It keeps dots and broad fills on raster layers when they are unsuitable for editing as strokes.
 
@@ -529,6 +569,10 @@ Set `includeVectorPsd: true` on `nazori_trace_png` to also save `trace-vector-pe
 - [GitHub](https://github.com/FURUYAN1234/clip-drop) · [note](https://note.com/happy_duck780/n/n8a38199a75db)
 
 ## ChangeLog / 更新履歴
+
+### v1.2.0
+
+Fine-line recovery and brush fitting in Windows CLIP export, with original-size measurements and a local PAINT launch helper. / Windows版のCLIP保存で極細線の復元とブラシ補正を改良。原寸での測定結果とクリスタの起動補助を追加しました。
 
 ### v1.1.0
 

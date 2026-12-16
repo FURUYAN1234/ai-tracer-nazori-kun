@@ -1,6 +1,40 @@
-# AI Tracer Nazori-kun v1.1.0 Technical Report
+# AI Tracer Nazori-kun v1.2.0 Technical Report
 
 December 16, 2026 · FURU
+
+## v1.2.0 · From a hairline to an editable stroke
+
+Open the bundled [clockmaker drawing](../examples/detailed-mono.png) in the Windows app, select **Separate source layers**, then save an original-size CLIP. In CLIP STUDIO PAINT, hide the original and select a strand with the Object tool. The vector layer contains **9,703 strokes and 88,591 control points**. Both counts survived two saves and a reopen.
+
+![Ink overlap and hairline recall / 線の重なりと極細線保持率](assets/clip-ink-120.png)
+
+At 100% zoom in CLIP STUDIO PAINT EX 4.1.4, we counted pixels at luminance ≤180 on white paper. The 1,122 × 1,402 px original has 172,130 ink pixels. IoU = matched ÷ (matched + missing + extra). Recall uses original ink as its denominator, precision uses output ink.
+
+| Visible layers / 表示する層 | Matched / 一致 | Missing / 欠け | Extra / はみ出し | IoU |
+| --- | ---: | ---: | ---: | ---: |
+| Vectors on paper / ペン線と用紙 | 168,080 | 4,050 | 2,659 | **96.162%** |
+| Composite, source hidden / 元絵を除く全層 | 170,544 | 1,586 | 4,075 | **96.787%** |
+
+For hairlines we sampled the skeleton within one pixel of the background, with at most four ink pixels in its 3 × 3 neighborhood. Vectors covered 79,139 of 80,386 samples and the composite covered 79,915. The mean absolute error in luminance was 7.747 and 5.226 on a 0–255 scale.
+
+![IoU at five luminance cutoffs / 輝度の上限とIoU](assets/clip-threshold-120.png)
+
+The same output scores differently when pale ink is included. At 220, the composite retains more faint detail. This drawing informed tuning.
+
+### How the brush is fitted
+
+The exporter follows the skeleton, checks tangent continuity at junctions and models how brush footprints overlap. On pale, narrow contours it jointly adjusts subpixel positions, width and opacity. Aligned repair samples form a single stroke. Screen dots stay on a separate raster layer.
+
+| Test region / 試験図の部位 | Vector IoU / 単独 | Composite IoU / 合成 |
+| --- | ---: | ---: |
+| Curves / 曲線 | 90.213% | 90.475% |
+| Intersections / 交差 | 88.922% | 90.698% |
+| Screen-tone region / 網点を含む部分 | 88.030% | 96.704% |
+| Spirals and rays / 渦巻きと放射線 | 89.538% | 89.726% |
+
+On the clockmaker drawing the median for stroke reconstruction alone was **7.887 s** across five runs on one Windows PC. Startup, decoding, writing and opening the file are excluded.
+
+For scripted opening on Windows, [open-clip-windows.ps1](../tools/open-clip-windows.ps1) accepts an absolute path to a local .clip file and normalizes separators before starting PAINT in its default installation folder.
 
 ## Development addendum · December 15, 2026 · Recovering strokes for CLIP STUDIO PAINT
 

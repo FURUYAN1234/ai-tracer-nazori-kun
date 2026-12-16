@@ -229,7 +229,7 @@ def build():
     m.section("Edit the ink and colors", "Use the Object tool on the vector ink layer. Solid black areas and ambiguous lines are kept in a separate raster layer. Each fill is a separate layer, and the original is hidden. Show the fills in a line-art export to see the recovered colors.")
     m.paragraph("The Windows local server writes the file on your computer. Your artwork, strokes, and palettes stay on your device.")
     m.language = "ja"
-    m.start('v1.1.0\u3000元絵をレイヤー分解', "SVG / PSD / CLIP")
+    m.start('v1.2.0\u3000元絵をレイヤー分解', "SVG / PSD / CLIP")
     m.paragraph('「画像一覧」で原稿の元絵を開き、「元絵をレイヤー分解」にチェックを入れます。トレス前の画像からも使えます。選択中のペンタッチや配色 A・B は使いません。通常のトレス結果や着色を保存するときはチェックを外します。線の読み取りのしきい値は分解にも反映します。')
     m.paragraph('1. 「表示する層」で主線、黒ベタ、網点トーン、ハッチング、濃淡トーン、保留・細部を単独で確認します。検出した層だけが候補に出ます。孤立した点を一律に消さず、保留・細部などに残します。')
     m.paragraph('2. カラーでは基本色、1影、2影、ハイライト、色トレス線を確認します。近所の同系色の広さと明るさから推定するため、逆光、厚塗り、暗い服では分類が入れ替わることがあります。影の境界線は青い補助線で、元絵とともに非表示で保存します。')
@@ -237,14 +237,16 @@ def build():
     m.paragraph('4. 保存形式を選びます。単独表示中でも全層を保存します。SVGは主線が輪郭または可変幅パス、PSDはラスターまたはベクターマスク、Windows版のCLIPは編集できるペン線と残りのラスターです。SVGの複数色やテクスチャは層別の埋め込みPNGです。元寸保存は元画像から再計算するので、表示中の解析値と異なる場合があります。')
     m.paragraph('5. クリスタで元絵を非表示にし、用紙とペン線（ベクター）だけで途切れを見ます。残りの線とトーンを戻し、同じ倍率で太りを確認します。コピーで線を1本動かし、保存後も隣の線が動いていないか確かめます。')
     m.paragraph('トレスと分解は端末内で行います。WindowsのCLIP保存では、クリスタの実描画から事前に求めた係数で線幅と濃度を補正します。利用者の原稿の学習や外部APIは不要です。')
+    m.paragraph('スクリプトから開く場合は tools/open-clip-windows.ps1 に固定ドライブ上のコピーの絶対パスを指定します。区切りを統一し、標準のインストール先のクリスタに渡します。')
     m.language = "en"
-    m.start('v1.1.0 · Separate source layers', "SVG / PSD / CLIP")
+    m.start('v1.2.0 · Separate source layers', "SVG / PSD / CLIP")
     m.paragraph('Open the original in Image library, then enable Separate source layers. You can start before tracing. This mode uses the source and reading threshold. Turn it off to export your pen and palette edits.')
     m.paragraph('1. Inspect Preview layer. Ink, solid black, repeated dots, hatching, grayscale washes and uncertain details appear when detected. The process keeps small isolated marks.')
     m.paragraph('2. For color art, inspect base colors, two shadow levels, highlights and colored lines. Nearby hues, area and luminance supply estimates. Backlighting, gradients and dark materials can confuse the grouping. Blue shadow guides and the original start hidden.')
     m.paragraph('3. Check the composite. The reported difference counts white-backed pixels with an absolute error over eight levels in any RGB channel after raster recomposition. It measures neither semantic accuracy nor the final rendering in another editor.')
     m.paragraph('4. Save all layers, even when previewing one. SVG offers outlines or variable-width paths with embedded PNGs for multicolor and textured planes. PSD offers raster ink or a vector mask. Windows CLIP offers editable strokes and residual raster ink. Original size recalculates the masks at source resolution.')
     m.paragraph('5. In CLIP STUDIO PAINT, hide the original. Inspect vectors over white paper for gaps. Restore residual ink and tones at the same zoom to check thick edges. On a copy, move one stroke and reopen after saving to check nearby lines.')
+    m.paragraph('For scripts, tools/open-clip-windows.ps1 accepts an absolute path to a local .clip copy on a fixed drive. It normalizes separators for the default PAINT installation.')
     m.paragraph('Tracing and separation run locally. Windows CLIP export uses fixed coefficients calibrated from saved brush strokes. No training on your artwork or external API is required.')
     m.finish()
 
