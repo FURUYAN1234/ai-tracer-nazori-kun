@@ -17,6 +17,101 @@ from skimage.draw import line
 
 
 class ClipStrokesTests(unittest.TestCase):
+    def test_light_pen_fit_targets_graded_lines_and_falls_back_on_uniform_ink(self):
+        import clip_refine as cr
+        from unittest.mock import patch
+        ink = np.zeros((95, 64), np.uint8)
+        lines = []
+        for y in range(6, 86, 4):
+            x = np.arange(5, 55)
+            ink[y, x] = np.where(x < 30, 95, 150)
+            lines.append(np.column_stack((x+.5, x*0+y+.5, np.ones(50), ink[y, x]/225.)))
+        edge = np.zeros_like(ink)
+        before = np.concatenate(lines)
+        fitted, pred = cr.fit_light_lines(lines, ink, edge)
+        np.testing.assert_array_equal(np.concatenate(lines), before)
+        self.assertEqual(list(map(len, lines)), list(map(len, fitted)))
+        for old, new in zip(lines, fitted):
+            np.testing.assert_array_equal(old[[0, -1], :2], new[[0, -1], :2])
+        shade = np.full_like(ink, 100)
+        self.assertIsNone(cr.fit_light_lines(lines, ink, edge, shade))
+        self.assertGreater(np.sum((pred >= 75) & (ink >= 75)), 950)
+        self.assertLess(np.sum((pred >= 75) & (ink == 0)), 30)
+        self.assertTrue((np.abs(np.concatenate(fitted)-before) <= [.321, .321, .271, .211]).all())
+        self.assertIsNone(cr.fit_light_lines(lines, np.where(ink, 255, 0).astype('uint8'), edge))
+        with patch.object(cr, '_brush_contacts', return_value=None):
+            self.assertIsNone(cr.fit_light_lines(lines, ink, edge))
+
+    def test_short_fine_accents_skip_existing_ink_and_regular_screen_cells(self):
+        import clip_export as ce
+        ink = np.zeros((48, 60), np.uint8)
+        edge = np.zeros_like(ink)
+        for x in (5, 11, 17):
+            edge[9, x:x+3] = [56, 100, 80]
+        edge[23, 17:21] = [64, 95, 83, 80]
+        edge[32, 25] = 165
+        edge[40, 40:43] = [70, 96, 105]
+        already = np.zeros_like(ink)
+        already[40, 40:43] = 110
+        line, = ce._light_accents(ink, edge, already)
+        self.assertTrue(np.all(line[:, 1] == 23.5))
+        self.assertTrue(np.all(line[:, 2] <= 1.))
+
+    def test_light_contour_transfer_takes_only_predicted_coverage(self):
+        import clip_export as ce
+        residual = np.zeros((15, 20), np.uint8)
+        residual[6, 4] = 115
+        pixels = np.zeros((4, 7, 4), np.uint8)
+        pixels[1, 2:5] = [140, 140, 140, 255]
+        records = [({}, None), (dict(left=8, top=5, hidden=False, separation='Wash'), pixels),
+                   (dict(hidden=True), None), (dict(hidden=False), None)]
+        fringe = residual.copy()
+        fringe[6, 10:12] = 115
+        pred = np.zeros_like(residual)
+        pred[6, 4:11] = 75
+        pred[6, 11:13] = 190
+        ce._transfer_fringe(records, residual, fringe, pred)
+        self.assertEqual(residual[6, 4], 57)
+        np.testing.assert_array_equal(records[1][1][1, 2:5, 3], [126, 0, 255])
+        self.assertTrue((pixels[1, 2:5, 3] == 255).all())
+
+    def test_screen_pixels_never_transfer_to_fitted_edges(self):
+        import clip_export as ce
+        residual = np.zeros((10, 12), np.uint8)
+        pixels = np.zeros((3, 5, 4), np.uint8)
+        pixels[0, 1:4] = [125, 125, 125, 255]
+        records = [({}, None), (dict(left=0, top=0, hidden=False, separation='Dots'), pixels),
+                   (dict(hidden=True), None), (dict(hidden=False), None)]
+        tone = np.full_like(residual, 130)
+        ce._transfer_fringe(records, residual, tone, tone)
+        np.testing.assert_array_equal(records[1][1][0, 1:4, 3], 255)
+
+    def test_multi_document_calibration_and_duplicate_input(self):
+        from importlib.util import module_from_spec, spec_from_file_location
+        from unittest.mock import patch
+        import clip_refine as cr
+        path = Path(__file__).resolve().parents[1] / "tools" / "fit_clip_response.py"
+        spec = spec_from_file_location("fit_clip_response", path)
+        trainer = module_from_spec(spec)
+        spec.loader.exec_module(trainer)
+        one, two = Path("first.clip"), Path("second.clip")
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            trainer.fit_documents([one, one])
+        x = np.ones((1100, 2))
+        x[:, 1] = np.linspace(-1., 1., len(x))
+        first, second = x@np.array([.05, .02]), x@np.array([.03, .04])
+        params = np.column_stack((x[:, 0], .5*x[:, 0], x[:, 1]*.3+.5,
+                                  x[:, 1]*.2+.3, .2*x[:, 0], .5*x[:, 0]))
+        with patch.object(trainer, 'contacts', side_effect=[(params, first), (params, second)]):
+            total, weights = trainer.fit_documents([one, two])
+        self.assertEqual(total, 2200)
+        expected = trainer.fit(trainer._matrix(np.vstack([params, params])), np.r_[first, second])
+        np.testing.assert_allclose(weights, expected, atol=1e-7)
+        z = np.linspace(0., 1., 65540)
+        value = cr._fine_depth(.8+z, .3+z*.6, z*2., z, z)
+        self.assertTrue(np.isfinite(value).all())
+        self.assertTrue(((value >= 0.) & (value < 1.)).all())
+
     def test_training_requires_visible_black_vectors_and_empty_other_layers(self):
         from clipvec.vector import Point, Stroke
         from importlib.util import module_from_spec, spec_from_file_location

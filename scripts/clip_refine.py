@@ -729,3 +729,206 @@ def reconnect(lines, moved, source):
             for y, x in pixels:
                 claimed[y, x] = True
     return [line for line in out if line is not None], claimed
+
+# Multi-document calibration for fine midtone strokes.
+_FINE_COEFS = (
+    0.1996942, 0.125793, 0.2731258, 0.0439665, -0.2489302, 0.1269785,
+    0.0628209, 0.1180758, 0.033955, 0.0029185, -0.2159808, -0.0714984,
+    0.2248809, -0.0756186, -0.1694726, 0.0829929, -0.3766275, -0.2761974,
+    -0.1991036, 0.1868394, -0.1989177, -0.2628794, 0.2080156, -0.0674223,
+    0.0380391, -0.1420707, 0.3104031, -0.0898017, -0.1007524, -0.1113323,
+    0.0790581, 0.0967514, -0.1203764, 0.0015218, -0.065066, 0.0041503,
+    0.0942366, 0.0283623, -0.0724769, -0.0069241, 0.0379629, -0.0636461,
+    0.0387791, -0.019778, -0.3419919, 0.1503727, 0.0281566, -0.1733774,
+    -0.0958256, 0.2980188, 0.1552421, 0.0430456, -0.2227352, 0.1951158,
+    -0.069453, -0.1021113, 0.2608403, 0.1384345, 0.0873477, 0.2488596,
+    -0.1810121, -0.4371385, 0.0596438, -0.0238729, -0.0968809, 0.1299969,
+    -0.0126955, -0.0078583, 0.0272713, 0.1589951, 0.1278799, -0.0634551,
+    0.0172832, -0.0259715, 0.0522523, 0.037693, 0.1314805, 0.1424615,
+    -0.2577524, -0.3372871, -0.5651012, -0.0120536, -0.569292, 0.0190469,
+    0.0448008, 0.1437236, 0.1775275,
+)
+
+
+def _fine_features(r, opacity, distance, depth, angle, spacing):
+    yield from _response_features(r, opacity, distance, depth, angle, spacing)
+    # The response of a small stamp changes rapidly around one pixel.
+    # Fit curved sections on either side of the edge and of that radius.
+    weight = depth*(1.-depth)
+    edge = np.clip(r-distance, 0., 1.6)
+    for value, knots, scale in ((r, (.85, 1., 1.25, 1.55, 2.), 3.),
+                                (edge, (.12, .28, .46, .72, 1.), 5.),
+                                (opacity, (.35, .5, .7, .87), 5.)):
+        for knot in knots:
+            section = weight*np.clip((value-knot)*scale, -1., 1.)
+            yield section
+            yield section*depth
+            yield section*opacity
+            yield section*edge
+    for feature in (depth**2, depth**3, depth*opacity, depth*spacing,
+                    edge**3, edge*opacity**2, spacing**2*angle, angle*depth):
+        yield weight*feature
+
+def _fine_depth(r, opacity, distance, angle, spacing):
+    """Keep the fitted features local to a bounded block of contacts."""
+    result = np.empty_like(r, dtype=float)
+    for start in range(0, len(r), 65536):
+        s = slice(start, start+65536)
+        base = _spline_depth(r[s], opacity[s], distance[s])
+        features = _fine_features(r[s], opacity[s], distance[s], base, angle[s], spacing[s])
+        correction = sum(c*f for c, f in zip(_FINE_COEFS, features, strict=True))
+        # Taper the regression at the limits of its calibration range.
+        weight = np.clip((base-.01)*100., 0., 1.)
+        weight *= np.clip((r[s]-.77)/.03, 0., 1.)*np.clip((3.1-r[s])*5., 0., 1.)
+        weight *= np.clip((opacity[s]-.275)/.015, 0., 1.)
+        result[s] = np.clip(base+weight*correction.clip(-.16, .16), 0., .999)
+    return result
+
+
+def _fine_render(points, ends, shape):
+    contacts = _brush_contacts(points, ends, shape)
+    if contacts is None:
+        return None
+    pixels, i, u, x, y = contacts
+    pos, group = np.unique(pixels, return_inverse=True)
+    group = group.ravel()
+    ref = points[i]+u[:, None]*(points[i+1]-points[i])
+    dx, dy = (points[i+1, :2]-points[i, :2]).T
+    length = np.hypot(dx, dy)
+    angle = abs(2*dx*dy)/np.maximum(length**2, 1.e-8)
+    spacing = np.clip((length-1.)/3., -.3, 1.)
+    depth = _fine_depth(ref[:, 2], ref[:, 3], np.hypot(x, y), angle, spacing)
+    values = np.exp(np.bincount(group, np.log1p(-depth)))
+    rendered = np.zeros(shape, dtype=np.uint8)
+    rendered.ravel()[pos] = np.rint((1-values)*255).astype(np.uint8)
+    return rendered
+
+
+def _light_page(lines, ink):
+    # This fit is for shaded, narrow pen lines on paper. Avoid opaque
+    # outlines, flat pencil charts and dense areas of solid black.
+    if not 20 <= len(lines) <= 30000 or sum(map(len, lines)) > 180000:
+        return False
+    if any(len(s) < 2 for s in lines):
+        return False
+    histogram = np.bincount(ink.ravel(), minlength=256)
+    dark = histogram[75:].sum()
+    if dark < 800 or histogram[200:].sum() > .12*dark or histogram[75:170].sum() < .7*dark:
+        return False
+    points = np.concatenate(lines)
+    return (np.mean(points[:, 3] >= .9) < .16 and np.std(points[:, 3]) > .08
+            and np.mean(points[:, 2] <= 1.6) > .75 and points[:, 2].max() <= 3.2)
+
+
+def fit_light_lines(lines, ink, edge, lower=None):
+    """Jointly fit thin, midtone contours using the measured brush response.
+
+    Recompute the nearest spline and its neighbours halfway through.
+    Use a soft margin on both sides of the contour, while retaining a
+    continuous tone penalty, including for ink outside the contour.
+    """
+    if not _light_page(lines, ink):
+        return None
+    ends = np.cumsum([len(s) for s in lines])
+    base = np.concatenate(lines)
+    points = base.copy()
+    eligible = (base[:, 2] >= .68) & (base[:, 2] < 2.2) & (base[:, 3] >= .25)
+    limits = np.array([.32, .32, .27, .21])
+    target = np.maximum(ink, edge)
+    # Only singleton neutral edges can transfer from the residual stack.
+    # Use the ordinary composite fit on shaded or overlapping pages.
+    if lower is not None:
+        fixed = np.where(edge > 0, 0, lower)
+        if np.count_nonzero(fixed >= 75) > .08*np.count_nonzero(ink >= 75):
+            return None
+        x, y = np.floor(base[:, :2]).astype(int).T
+        nearby = ndi.maximum_filter(fixed, 3, mode="constant")
+        eligible &= nearby[y.clip(0, len(ink)-1), x.clip(0, ink.shape[1]-1)] < 75
+    starts = np.r_[0, ends[:-1]]
+    caps = np.r_[starts, ends-1]
+    # Keep endpoint positions and preserve direction even at very short
+    # knots. A displacement below 45% on each side cannot reverse a chord.
+    lengths = np.linalg.norm(np.diff(base[:, :2], axis=0), axis=1)
+    lengths[ends[:-1]-1] = np.inf
+    reach = .44*np.minimum(np.r_[lengths, np.inf], np.r_[np.inf, lengths])
+    reach[caps] = 0.
+    best_cost = np.inf
+    best = None
+    for iteration in range(6):
+        if iteration % 3 == 0:
+            contacts = _brush_contacts(points, ends, ink.shape)
+            if contacts is None:
+                return None
+            pixels, i, u, x, y = contacts
+            pos, group = np.unique(pixels, return_inverse=True)
+            group = group.ravel()
+            anchor = points.copy()
+            tone = target.ravel()[pos]/255.
+            inside = tone >= 75/255.
+            goal = np.where(inside, np.maximum(tone, 75/255.+.21),
+                            np.minimum(tone, 75/255.-.16))
+            dx, dy = (points[i+1, :2]-points[i, :2]).T
+            length = np.hypot(dx, dy)
+            angle = abs(2*dx*dy)/np.maximum(length**2, 1.e-8)
+            spacing = np.clip((length-1.)/3., -.3, 1.)
+
+        def project(value):
+            return (np.bincount(i, (1-u)*value, minlength=len(points))+
+                    np.bincount(i+1, u*value, minlength=len(points)))
+
+        ref = points[i]+u[:, None]*(points[i+1]-points[i])
+        shift = points-anchor
+        dx, dy = (shift[i, :2]*(1-u[:, None])+shift[i+1, :2]*u[:, None]).T
+        xx, yy = x-dx, y-dy
+        distance = np.hypot(xx, yy)
+        radius, opacity = ref[:, 2:].T
+        depth = _fine_depth(radius, opacity, distance, angle, spacing)
+        clear = np.exp(np.bincount(group, np.log1p(-depth)))
+        other = clear[group]/(1-depth)
+        prediction = 1-clear
+        gap = goal-prediction
+        remaining = np.where(inside, np.maximum(0., gap), np.minimum(0., gap))
+        # The cost of untouched pixels is constant. Subtract their
+        # blank prediction to compare different contact sets fairly.
+        cost = .24*np.sum(prediction*(prediction-2*tone))
+        cost += .76*(remaining@remaining-goal[inside]@goal[inside])
+        if cost < best_cost:
+            best_cost, best = cost, points.copy()
+        weight = .24+.76*(remaining != 0.)
+        error = .24*(tone-prediction)+.76*remaining
+        # Diagonal least-squares step for two coordinates, width and
+        # opacity. Neighbouring marks attenuate each contact's influence.
+        slope = np.clip(1.3-abs(radius-distance-.41)*1.7, .10, 1.2)*np.sqrt(opacity)*other
+        gain = depth/np.maximum(opacity, .1)*other
+        inv = 1/np.maximum(distance, .18)
+
+        def solve(grad):
+            return project(error[group]*grad)/(.12+project(weight[group]*grad**2))
+
+        step = np.column_stack((solve(slope*xx*inv), solve(slope*yy*inv),
+                                solve(slope), solve(gain)))
+        step[~eligible] = 0.
+        adjust = np.clip(points-base+step*[.55, .55, .42, .34], -limits, limits)
+        adjust[:, :2] *= np.minimum(1., reach/np.maximum(
+            1.e-8, np.linalg.norm(adjust[:, :2], axis=1)))[:, None]
+        points = base+adjust
+        points[:, 2] = np.maximum(points[:, 2], np.minimum(.8, base[:, 2]))
+        points[:, 3] = np.clip(points[:, 3], .1, 1.)
+    rendered = _fine_render(points, ends, ink.shape)
+    if rendered is None:
+        return None
+    def score(values):
+        selected = values > 0
+        v = values[selected]/255.
+        t = target[selected]/255.
+        inside = t >= 75/255.
+        lo = np.maximum(t, 75/255.+.21)
+        hi = np.minimum(t, 75/255.-.16)
+        delta = np.where(inside, np.minimum(0., v-lo), np.maximum(0., v-hi))
+        return .24*np.sum(v*(v-2*t))+.76*(delta@delta-lo[inside]@lo[inside])
+
+    if best is not None and score(rendered) > best_cost:
+        alternate = _fine_render(best, ends, ink.shape)
+        if alternate is not None and score(alternate) < score(rendered):
+            points, rendered = best, alternate
+    return np.split(points, ends[:-1]), rendered

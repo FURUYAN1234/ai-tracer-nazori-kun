@@ -82,6 +82,14 @@ We render the unchanged, strong, weak and locally combined candidates and compar
 
 At full size, vector-only IoU was 96.901%, 89.291% and 46.731% in the same order. The edited pilot composite reached 96.719%, with 2,131 missed and 12,579 excess pixels. RGB mean absolute errors on two color composites changed as follows, 1.136 → 1.147, 0.962 → 0.969. Results depend on the artwork, brush and software version.
 
+## Development build · Fine linework and calibration on multiple drawings
+
+For midtone lines on white paper with little underlying paint, the exporter fits center position, radius and opacity over six iterations. It measures tone error as well as the distance to a contrast margin on either side of the contour. Endpoint positions stay fixed. A local displacement limit keeps adjacent knots from reversing order. The extra recovery pass excludes screen dots and broad washes. The previous fit remains available for documents beyond the processing budget.
+
+We calibrated on 159,125 pilot, 83,137 monochrome and 4,683 pencil samples saved by CLIP STUDIO PAINT EX 4.1.4. Only the black vector layer was visible, with consistent brush and antialiasing settings. Each document contributes up to 160,000 contacts. Pass the three CLIP files in this order to tools/fit_clip_response.py to reproduce the 87 coefficients. The app ships the coefficients and requires no training at export time. Holding each drawing out in turn and fitting the remaining two reduced mean absolute tone error from the uncalibrated 15.09, 15.43 and 11.80 to 13.09, 11.54 and 10.38 respectively.
+
+The detailed drawing supplied no training coefficients. Three crops informed the choice of correction strength, so this is a development benchmark. Across 245,209 eligible contacts, predicted tone error fell from 11.44 to 10.83 compared with the previous fit. In a 1,122 × 1,402 full-size preview over white at luminance ≤180, vector-only IoU rose from 89.291% to 92.756%. The composite including retained lines and tones measured 90.704%. All 6,203 strokes and 85,734 points survived the edit. Moving one strand of hair one pixel right changed only its 29 points.
+
 ## v1.0.0 · Separate source layers
 
 Open the original in **Image library**, then enable **Separate source layers**. You can start before tracing. This mode uses the source and reading threshold. Turn it off to export your pen and palette edits.

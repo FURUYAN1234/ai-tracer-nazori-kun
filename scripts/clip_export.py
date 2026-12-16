@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "vendor" / "clipvec")]
 from clip_strokes import FAINT_INK, fine_ridges, paint_path, split_ink
 import clip_strokes
-from clip_refine import balance_strokes, fit_profiles, optimize_profiles, reconnect
+from clip_refine import _fine_render, fit_light_lines, balance_strokes, fit_profiles, optimize_profiles, reconnect
 from clipvec.document import ClipDocument
 from clipvec.vector import Point, Stroke
 
@@ -954,6 +954,88 @@ def residual_ridges(records, residual, moved, protected, lower=None):
     return lines, plane
 
 
+def _light_accents(ink, edge, rendered):
+    """Recover short, graded pen marks only where the fitted paths fall short."""
+    core = edge >= 75
+    low = edge >= 44
+    if not core.any() or low.sum() > 450000:
+        return []
+    labels, n = ndi.label(low, np.ones((3, 3)))
+    sizes = np.bincount(labels.ravel())
+    count = np.bincount(labels[core], minlength=n+1)
+    adjacent = ndi.maximum_filter(ink, 3, mode="constant") >= 75
+    nearby = np.bincount(labels[adjacent & low], minlength=n+1)
+    keep = (sizes >= 2) & (sizes < 130) & (count >= 1) & ((nearby > 0) | (count >= 2))
+    keep[0] = False
+    if not keep.any() or keep.sum() > 16000:
+        return []
+    ids = np.cumsum(keep, dtype=np.int32)
+    ids[~keep] = 0
+    labels = ids[labels]
+    spans = ndi.find_objects(labels)
+    excluded = _screen_cells(spans)
+    out = []
+    for idx, box in enumerate(spans, 1):
+        if idx in excluded:
+            continue
+        region = labels[box] == idx
+        y, x = np.nonzero(region)
+        z = edge[box][y, x]
+        if np.ptp(z) < 12 or (min(region.shape) > 1 and region.all()):
+            continue
+        # Trace the dominant direction of a thin island. Reject branches,
+        # flat screen cells and discontinuities within the bright shoulder.
+        xy = np.column_stack((x+box[1].start+.5, y+box[0].start+.5))
+        axis = np.linalg.eigh(np.cov(xy.T))[1][:, 1]
+        proj = xy@axis
+        if np.ptp(xy@(axis[::-1]*[-1., 1.])) > 2.25:
+            continue
+        order = np.argsort(proj)
+        pick = order[z[order] >= 75]
+        if len(pick) < 2:
+            pick = order[z[order] >= 52]
+            if len(pick) < 2:
+                pick = order
+        if np.min(np.diff(proj[pick])) < .18:
+            bins = np.rint(proj[pick]-proj[pick[0]]).astype(int)
+            groups = np.split(pick, np.flatnonzero(np.diff(bins))+1)
+            pick = [g[np.argmax(z[g])] for g in groups]
+        if len(pick) < 2 or np.max(np.diff(proj[pick])) > 1.8:
+            continue
+        strong = z[pick] >= 75
+        existing = rendered[box][y[pick], x[pick]]
+        need = strong & (existing < 58)
+        if (need.sum() < 2 or np.ptp(proj[pick]) < 1.4 or np.any(existing >= 75)
+                or np.max(np.linalg.norm(np.diff(xy[pick], axis=0), axis=1)) > 1.5):
+            continue
+        tone = np.clip(z[pick]*(1.52/255.), .22, .98)
+        opacity = np.where(need, np.maximum(.57, tone*.95), tone*.26)
+        opacity *= (255.-existing)/255.
+        out.append(np.column_stack((xy[pick], np.full(len(pick), .82), opacity)))
+    return out
+
+
+def _transfer_fringe(records, residual, edge, predicted):
+    # edge contains only neutral pixels with one owner over white. Leave
+    # the part that is still needed to reproduce the original composite.
+    y, x = np.nonzero((edge > 0) & (predicted >= 18))
+    paint = predicted[y, x].astype(float)
+    tone = edge[y, x].astype(float)
+    remaining = np.rint(np.maximum(0., tone-paint)*255/np.maximum(1., 255.-paint))
+    take = residual[y, x] > 0
+    residual[y[take], x[take]] = remaining[take].astype(np.uint8)
+    for i, (layer, pixels) in enumerate(records[1:-2], 1):
+        if layer["hidden"] or layer.get("separation") not in ("Detail", "Wash", "Hatching"):
+            continue
+        row, col = y-layer["top"], x-layer["left"]
+        ids = np.flatnonzero((row >= 0) & (row < len(pixels)) & (col >= 0) & (col < pixels.shape[1]))
+        ids = ids[pixels[row[ids], col[ids], 3] == 255]
+        if len(ids):
+            pixels = pixels.copy()
+            pixels[row[ids], col[ids], 3] = np.rint(remaining[ids]*255/tone[ids]).astype(np.uint8)
+            records[i] = layer, pixels
+
+
 def prepare_brush_lines(records):
     meta, ink = records[0]
     alpha, details = detail_ink(records)
@@ -1003,7 +1085,37 @@ def prepare_brush_lines(records):
         lines[:original_count] = optimize_profiles(lines[:original_count], moved, lower)
         extra, fringe = residual_ridges(records, residual, moved, protected, lower)
         lines.extend(extra)
-        lines = balance_strokes(lines, moved, lower, fringe)
+        # Protect screen cells even if a neighbouring stroke touches
+        # them. Only let a wash contribute on a narrow, graded ridge.
+        support = fringe.copy()
+        for layer, pixels in records[1:-2]:
+            role = layer.get("separation")
+            if role not in ("Dots", "Wash"):
+                continue
+            box = _box(layer, pixels)
+            mask = pixels[:, :, 3] > 0
+            if role == "Wash":
+                tone = fringe[box]
+                contrast = tone-ndi.minimum_filter(tone, 3, mode="constant")
+                mask &= (tone < 38) | (contrast < 18)
+            support[box][mask] = 0
+        light = fit_light_lines(lines, moved, support, lower)
+        if light is None:
+            lines = balance_strokes(lines, moved, lower, fringe)
+        else:
+            lines, predicted = light
+            accents = _light_accents(moved, support, predicted)
+            if accents:
+                coverage = _fine_render(np.concatenate(accents), np.cumsum(list(map(len, accents))),
+                                        moved.shape)
+                if coverage is not None:
+                    lines.extend(accents)
+                    predicted = 255-((255-predicted.astype(np.uint16))*(255-coverage)+127)//255
+            owned = ndi.maximum_filter(moved, 3, mode="constant") > 0
+            if accents and coverage is not None:
+                owned |= coverage >= 18
+            support[~owned] = 0
+            _transfer_fringe(records, residual, support, predicted)
     return lines, residual
 
 

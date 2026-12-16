@@ -106,6 +106,22 @@ The monochrome and detailed drawings were excluded from fitting. At luminance �
 
 白黒と細密の原稿は学習に使っていません。輝度180以下を線とすると、細密の取りこぼしは前版の14,382画素から13,564画素、はみ出しは5,495画素から5,453画素になりました。飛行士は学習に使った作例です。合成結果にはラスターの陰影が含まれます。
 
+#### Fine lines on white paper / 白地の細密線画
+
+Windows開発版で「元絵をレイヤー分解」をオンにし、元絵を非表示、用紙を白にしてCLIP保存します。薄い細線が多い原稿では、線の両端を固定し、線の中心・幅・不透明度を自動調整します。網点と広い塗りを保護し、重なりが多い原稿や処理量の上限を超えた場合は従来の補正に戻ります。追加設定や利用者の原稿による学習は不要です。
+
+The Windows development build automatically adjusts the centers, widths and opacity of fine midtone strokes while keeping their endpoints fixed. Enable layer separation, hide the source, keep white paper visible and save as CLIP. The exporter uses the previous fit for heavy shading or when the fine pass exceeds its processing budget. There is no training on user artwork.
+
+| Detailed drawing / 細密原稿 | IoU | Missed pixels / 欠け | Extra pixels / はみ出し | Tone MAE / 濃度の平均絶対誤差 |
+| --- | ---: | ---: | ---: | ---: |
+| Previous vectors / 前版のベクター単独 | 89.291% | 13,564 | 5,453 | 8.678 |
+| Fine-line vectors / 改良版のベクター単独 | **92.756%** | **9,424** | **3,282** | **7.398** |
+| Fine-line composite / 改良版の合成 | 90.704% | 4,225 | 12,984 | 4.572 |
+
+クリスタEX 4.1.4の保存結果を白地・原寸で比較しました。輝度180以下を線としたときの重なり率がIoUです。合成では薄い線が残る一方、はみ出しも増えました。飛行士・白黒・鉛筆の3原稿から学習した87個の係数を細密線画の補正に使います。細密原稿自体は係数の学習から外し、一部を補正の強さの調整に使いました。この結果は1原稿での測定です。
+
+We measured the full-size preview saved by CLIP STUDIO PAINT EX 4.1.4 over white. IoU counts pixels at luminance 180 or below. The composite retained more faint lines and added more excess pixels. The new 87-coefficient model uses pilot, monochrome and pencil samples. We used crops of this detailed drawing to tune the correction strength and excluded it from coefficient fitting. The table covers one drawing.
+
 ### macOS or Linux / macOS・Linuxの手動起動
 
 With Node.js 22.15 or later and Python 3, run these commands from the extracted folder, then open `http://127.0.0.1:8000/`. / Node.js 22.15以降とPython 3を用意します。展開したフォルダーで以下を順に実行し、 `http://127.0.0.1:8000/` を開きます。
