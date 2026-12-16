@@ -17,6 +17,70 @@ from skimage.draw import line
 
 
 class ClipStrokesTests(unittest.TestCase):
+    def test_ridge_repairs_follow_tangents_and_join_adjacent_points(self):
+        from clip_export import _ridge_gaps
+        for dx, dy in ((1, 0), (0, 1), (1, 1), (1, -1)):
+            target = np.zeros((11, 11), np.uint8)
+            dots = np.zeros_like(target, bool)
+            k = np.arange(-3, 4)
+            target[5+dy*k, 5+dx*k] = 125
+            pred = target.copy()
+            pred[5+dy*k[2:5], 5+dx*k[2:5]] = [0, 34, 60]
+            stroke, = _ridge_gaps(target, pred, dots, 10, 20)
+            self.assertEqual(stroke.shape, (3, 4))
+            np.testing.assert_allclose(stroke[1, :2], [5.5, 5.5])
+            step = np.diff(stroke[:, :2], axis=0)
+            np.testing.assert_allclose(step[:, 0]*dy, step[:, 1]*dx)
+            self.assertTrue(np.all(step @ [dx, dy] > 0))
+            self.assertTrue(np.all((stroke[:, 2:] > 0) & (stroke[:, 2:] <= 1)))
+            self.assertTrue(np.all(np.diff(stroke[:, 3]) < 0))
+
+    def test_ridge_repairs_skip_screens_noise_fills_and_full_coverage(self):
+        from clip_export import _ridge_gaps
+        target = np.zeros((18, 18), np.uint8)
+        target[1, 2:10] = 110
+        target[4, 2] = 150
+        target[7:12, 9:14] = 190
+        pred = target.copy()
+        pred[1, 4] = pred[4, 2] = pred[9, 11] = 0
+        dots = np.zeros_like(target, bool)
+        dots[1, 4] = True
+        self.assertEqual(_ridge_gaps(target, pred, dots, 10, 20), [])
+        dots[:] = False
+        self.assertEqual(len(_ridge_gaps(target, pred, dots, 1, 2)), 1)
+        pred[1, 8] = 0
+        for limits in ((0, 10), (1, 10), (2, 3)):
+            self.assertEqual(_ridge_gaps(target, pred, dots, *limits), [])
+
+    def test_pale_overlap_correction_leaves_unpainted_samples_intact(self):
+        from clip_export import _transfer_fringe
+        edge = np.full((1, 5), 65, np.uint8)
+        residual = edge.copy()
+        predicted = np.array([[0, 8, 20, 48, 255]], np.uint8)
+        _transfer_fringe([], residual, edge, predicted, np.zeros_like(edge))
+        self.assertEqual(residual[0, :2].tolist(), [65, 65])
+        self.assertTrue(0 < residual[0, 2] < 30)
+        self.assertEqual(residual[0, 3:].tolist(), [0, 0])
+
+    def test_sparse_fine_response_matches_full_model_across_blocks(self):
+        import clip_refine as cr
+        rng = np.random.default_rng(42)
+        size = 16384 + 27
+        r = rng.uniform(.45, 3.2, size)
+        alpha = rng.uniform(.08, 1., size)
+        distance = rng.uniform(0., 4., size)
+        angle = rng.uniform(0., 1., size)
+        spacing = rng.uniform(-.3, 1., size)
+        base = cr._spline_depth(r, alpha, distance)
+        features = cr._fine_features(r, alpha, distance, base, angle, spacing)
+        correction = sum(c*f for c, f in zip(cr._FINE_COEFS, features, strict=True))
+        weight = np.clip((base-.01)*100., 0., 1.)
+        weight *= np.clip((r-.77)/.03, 0., 1.)*np.clip((3.1-r)*5., 0., 1.)
+        weight *= np.clip((alpha-.275)/.015, 0., 1.)
+        expected = np.clip(base+weight*correction.clip(-.16, .16), 0., .999)
+        actual = cr._fine_depth(r, alpha, distance, angle, spacing)
+        np.testing.assert_allclose(actual, expected, rtol=0, atol=1.e-14)
+
     def test_batched_stamps_match_individual_masks_including_pen_lifts(self):
         import clip_strokes as cs
         rng = np.random.default_rng(70)

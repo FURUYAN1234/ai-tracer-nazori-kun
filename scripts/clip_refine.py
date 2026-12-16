@@ -296,7 +296,7 @@ def _brush_contacts(points, ends, shape, *, coalesce=False):
     centers = xy[seg]+v*(slope+v*(3*chord-2*slope-stop+v*(slope+stop-2*chord)))
     radius = points[seg, 2]+u*(points[seg+1, 2]-points[seg, 2])
     line = np.searchsorted(ends, seg, side="right")
-    keys, stamps = [], []
+    keys, stamps, strengths = [], [], []
     count = 0
     spans = tuple(np.arange(-n, n+1) for n in range(5))
     for offset in range(0, len(seg), 8192):
@@ -316,6 +316,7 @@ def _brush_contacts(points, ends, shape, *, coalesce=False):
         dist = np.hypot(x[valid]+.5-centers[k, 0], y[valid]+.5-centers[k, 1])
         quality = radius[k]-dist
         pick = _best_stamps(key, quality)
+        strengths.append(quality[pick])
         count += len(pick)
         if count > 1200000:
             return None
@@ -324,13 +325,13 @@ def _brush_contacts(points, ends, shape, *, coalesce=False):
     key, sample = np.concatenate(keys), np.concatenate(stamps)
     if not len(key):
         return None
-    pixel = key % (h*w)
+    # Reuse the radial clearances already computed for each block.
+    take = _best_stamps(key, np.concatenate(strengths))
+    sample = sample[take]
+    pixel = key[take] % (h*w)
     dx = pixel % w+.5-centers[sample, 0]
     dy = pixel//w+.5-centers[sample, 1]
-    d = np.hypot(dx, dy)
-    take = _best_stamps(key, radius[sample]-d)
-    sample = sample[take]
-    return (pixel[take], seg[sample], u[sample], dx[take], dy[take])
+    return (pixel, seg[sample], u[sample], dx, dy)
 
 
 def _spline_depth(r, opacity, distance):
@@ -793,13 +794,19 @@ def _fine_depth(r, opacity, distance, angle, spacing):
     for start in range(0, len(r), 16384):
         s = slice(start, start+16384)
         base = _spline_depth(r[s], opacity[s], distance[s])
-        features = _fine_features(r[s], opacity[s], distance[s], base, angle[s], spacing[s])
-        correction = sum(c*f for c, f in zip(_FINE_COEFS, features, strict=True))
         # Taper the regression at the limits of its calibration range.
         weight = np.clip((base-.01)*100., 0., 1.)
         weight *= np.clip((r[s]-.77)/.03, 0., 1.)*np.clip((3.1-r[s])*5., 0., 1.)
         weight *= np.clip((opacity[s]-.275)/.015, 0., 1.)
-        result[s] = np.clip(base+weight*correction.clip(-.16, .16), 0., .999)
+        # Outside the calibration window the result is exactly the base model.
+        active = np.flatnonzero(weight)
+        if len(active):
+            ids = start+active
+            features = _fine_features(r[ids], opacity[ids], distance[ids], base[active],
+                                      angle[ids], spacing[ids])
+            correction = sum(c*f for c, f in zip(_FINE_COEFS, features, strict=True))
+            base[active] += weight[active]*correction.clip(-.16, .16)
+        result[s] = np.clip(base, 0., .999)
     return result
 
 
@@ -923,7 +930,8 @@ def _cap_reach(points, caps, reach):
 def fit_light_lines(lines, ink, edge, lower=None, *, compact=False, fit_caps=False):
     """Jointly fit thin, midtone contours using the measured brush response.
 
-    Recompute the nearest spline and its neighbours halfway through.
+    With bounded cap motion, reuse one contact map for three updates.
+    The general fit refreshes contacts halfway and keeps its best state.
     Use a soft margin on both sides of the contour, while retaining a
     continuous tone penalty, including for ink outside the contour.
     """
@@ -968,13 +976,13 @@ def fit_light_lines(lines, ink, edge, lower=None, *, compact=False, fit_caps=Fal
     def margins(t, index):
         if compact:
             sparse = np.clip((6.-count.ravel()[index])/3., 0., 1.)
-            return np.maximum(t, 75/255.+.208+.035*sparse), np.minimum(t, 75/255.-.183)
+            return np.maximum(t, 75/255.+0.195+0.048*sparse), np.minimum(t, 75/255.-0.232)
         return np.maximum(t, 75/255.+.21), np.minimum(t, 75/255.-.16)
 
     # Carry part of the preceding update into the next iteration.
     # Keep the same displacement bounds relative to the original knots.
     steps = 3
-    for iteration in range(2*steps):
+    for iteration in range(steps if fit_caps else 2*steps):
         if iteration % steps == 0:
             velocity = 0.  # Discard momentum from the previous contact set.
             contacts = _brush_contacts(points, ends, ink.shape, coalesce=compact)
@@ -1013,7 +1021,10 @@ def fit_light_lines(lines, ink, edge, lower=None, *, compact=False, fit_caps=Fal
             if compact:
                 delta += leading*bend[i, axis]+trailing*bend[i+1, axis]
             return delta
-        xx, yy = x-offset(0), y-offset(1)
+        if iteration % steps == 0:
+            xx, yy = x, y
+        else:
+            xx, yy = x-offset(0), y-offset(1)
         distance = np.hypot(xx, yy)
         depth = _fine_depth(radius, opacity, distance, angle, spacing)
         clear = np.exp(np.bincount(group, np.log1p(-depth)))
@@ -1023,10 +1034,11 @@ def fit_light_lines(lines, ink, edge, lower=None, *, compact=False, fit_caps=Fal
         remaining = np.where(inside, np.maximum(0., gap), np.minimum(0., gap))
         # The cost of untouched pixels is constant. Subtract their
         # blank prediction to compare different contact sets fairly.
-        cost = .24*np.sum(prediction*(prediction-2*tone))
-        cost += .76*(np.sum(remaining**2)-np.sum(goal[inside]**2))
-        if cost < best_cost:
-            best_cost, best = cost, points.copy()
+        if not fit_caps:
+            cost = .24*np.sum(prediction*(prediction-2*tone))
+            cost += .76*(np.sum(remaining**2)-np.sum(goal[inside]**2))
+            if cost < best_cost:
+                best_cost, best = cost, points.copy()
         weight = .24+.76*(remaining != 0.)
         error = .24*(tone-prediction)+.76*remaining
         # Diagonal least-squares step for two coordinates, width and
@@ -1053,7 +1065,7 @@ def fit_light_lines(lines, ink, edge, lower=None, *, compact=False, fit_caps=Fal
         step = np.column_stack((solve(slope*xx*inv, True), solve(slope*yy*inv, True),
                                 solve(slope), solve(gain)))
         step[~eligible] = 0.
-        rate = [.54, .54, .38, .34] if compact else [.55, .55, .42, .34]
+        rate = [.54, .54, .38, 0.39] if compact else [.55, .55, .42, .34]
         velocity = step*rate + .21*velocity if fit_caps else step*rate
         adjust = np.clip(points-base+velocity, -limits, limits)
         adjust[:, :2] *= np.minimum(1., reach/np.maximum(

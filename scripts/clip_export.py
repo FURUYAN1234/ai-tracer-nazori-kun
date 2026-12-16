@@ -14,7 +14,8 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "vendor" / "clipvec")]
 from clip_strokes import FAINT_INK, fine_ridges, paint_path, split_ink
 import clip_strokes
-from clip_refine import _fine_render, fit_light_lines, balance_strokes, fit_profiles, optimize_profiles, reconnect
+from clip_refine import (_fine_render, _light_page, balance_strokes, fit_light_lines,
+                         fit_profiles, optimize_profiles, reconnect)
 from clipvec.document import ClipDocument
 from clipvec.vector import Point, Stroke
 
@@ -1123,6 +1124,71 @@ def _pen_fragments(ink, fringe, accepted, predicted, line_limit, point_limit, *,
     return out
 
 
+def _ridge_gaps(target, predicted, dots, line_limit, point_limit):
+    """Fit small directional pressure marks on underexposed fine ridges."""
+    if line_limit < 1 or point_limit < 2:
+        return []
+    foreground = target >= 75
+    count = ndi.convolve(foreground.astype(np.uint8), np.ones((3, 3), np.uint8),
+                         mode="constant")
+    y, x = np.nonzero(foreground & ~dots & (count <= 4) & (predicted < 87))
+    if not len(x) or len(x) > 40000:
+        return []
+    patch = np.pad(target, 1)
+    axes = np.array([[1, 0], [0, 1], [1, 1], [1, -1]])
+    xx, yy = x[:, None]+1, y[:, None]+1
+    dx, dy = axes.T
+    left = patch[yy-dy, xx-dx].astype(float)
+    right = patch[yy+dy, xx+dx].astype(float)
+    axis = (np.minimum(left, right)*2+np.maximum(left, right)).argmax(1)
+    rows = np.arange(len(x))
+    a, b = left[rows, axis], right[rows, axis]
+    valid = (np.maximum(a, b) >= 55) & ((np.minimum(a, b) >= 20) | (count[y, x] > 1))
+    # A screen or a long region of texture must stay editable as a group.
+    if valid.sum() > min(4500, line_limit, point_limit//2):
+        return []
+    y, x, axis = y[valid], x[valid], axis[valid]
+    if not len(y):
+        return []
+    d = axes[axis].astype(float)
+    d /= np.linalg.norm(d, axis=1)[:, None]
+    old = predicted[y, x].astype(float)
+    need = (np.clip(target[y, x].astype(float), 110., 120.)-old)/(255.-old)
+    pts = np.empty((len(y), 2, 4), float)
+    half = .145
+    center = np.column_stack((x+.5, y+.5))
+    pts[:, 0, :2] = center-half*d
+    pts[:, 1, :2] = center+half*d
+    pts[:, :, 2] = 0.66
+    pts[:, :, 3] = np.clip(need*1.79, .12, .95)[:, None]
+    # Keep successive contacts on a common tangent in one editable run.
+    # Each site has at most one incoming and one outgoing neighbour.
+    ids = {xy: i for i, xy in enumerate(zip(x, y))}
+    next_id = {}
+    skip = set()
+    for i, ((dx, dy), x0, y0) in enumerate(zip(axes[axis], x, y)):
+        j = ids.get((x0+dx, y0+dy))
+        if j is not None and axis[i] == axis[j]:
+            next_id[i] = j
+            skip.add(j)
+    result = []
+    for i in range(len(pts)):
+        if i in skip:
+            continue
+        if i not in next_id:
+            result.append(pts[i])
+            continue
+        run = [i]
+        while i in next_id:
+            i = next_id[i]
+            run.append(i)
+        stroke = pts[run, 0].copy()
+        stroke[-1] = pts[i, 1]
+        stroke[1:-1, :2] += half*d[i]
+        result.append(stroke)
+    return result
+
+
 def _fringe_depth(edge, predicted):
     """Estimate extra brush coverage at pale edges, in 8-bit ink levels."""
     depth = predicted.astype(float)
@@ -1155,6 +1221,7 @@ def _transfer_fringe(records, residual, edge, predicted, ink=None, *, recovered=
         rim = np.clip((tone-66.)/7., 0., 1.)*np.clip((76.-tone)/4., 0., 1.)
         spill = np.clip((raw-3.)/18., 0., 1.)*np.clip((70.-raw)/14., 0., 1.)
         paint = np.maximum(.46*raw, paint+38.*rim*spill)
+        paint = np.where(tone < 75, np.maximum(paint, raw*1.12+20.), paint)
     paint *= np.clip((raw-8.)/10., 0., 1.)
     remaining = np.rint(np.maximum(0., tone-paint)*255/np.maximum(1., 255.-paint))
     take = residual[y, x] > 0
@@ -1222,7 +1289,9 @@ def prepare_brush_lines(records):
         for line in lines[regular_count:]:
             line[:, 2] *= .88
             line[:, 3] = np.minimum(1., line[:, 3]*1.1)
-        lines[:original_count] = optimize_profiles(lines[:original_count], moved, lower)
+        # The joint fine fit below also adjusts width and pressure.
+        rounds = 1 if _light_page(lines, moved) else 3
+        lines[:original_count] = optimize_profiles(lines[:original_count], moved, lower, rounds=rounds)
         extra, fringe = residual_ridges(records, residual, moved, protected, lower)
         lines.extend(extra)
         # Protect screen cells even if a neighbouring stroke touches
@@ -1274,6 +1343,19 @@ def prepare_brush_lines(records):
                     take = accepted & (coverage > 0) & dots
                     support[take] = fringe[take]
                     predicted = 255-((255-predicted.astype(np.uint16))*(255-coverage)+127)//255
+            target = np.maximum(moved, support)
+            tips = _ridge_gaps(target, predicted, dots, 30000-len(lines),
+                               180000-sum(map(len, lines)))
+            if tips:
+                coverage = _fine_render(np.concatenate(tips), np.cumsum(list(map(len, tips))),
+                                        moved.shape)
+                if coverage is not None:
+                    lines.extend(tips)
+                    predicted = 255-((255-predicted.astype(np.uint16))*(255-coverage)+127)//255
+            # Neutral wash edges outside the fitted support can still
+            # pick up ink from the antialiased shoulder of the stroke.
+            pale = (fringe > 0) & (fringe < 75) & ~dots
+            support[pale] = fringe[pale]
             # Use the actual predicted footprint, including curved caps.
             _transfer_fringe(records, residual, support, predicted, moved, recovered=accepted)
     return lines, residual
