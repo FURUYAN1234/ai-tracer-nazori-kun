@@ -559,7 +559,7 @@ Set `includeVectorPsd: true` on `nazori_trace_png` to also save `trace-vector-pe
 
 ### Companion tools / 補助ツール
 
-- **Codex Usage / Codex 残量** — A Windows overlay for usage and reset times. / 利用枠やリセット予定をWindows上に表示します。 [GitHub](https://github.com/FURUYAN1234/codex-usage-overlay) · [Guide / 解説](https://note.com/happy_duck780/n/n98e53f17d74a)
+- **AI Usage / 残量（旧：Codex Usage）** — A Windows overlay for Codex, Antigravity, Claude, and Muse Code usage limits. / Codex・Antigravity・Claude・Muse Codeの残り％やリセット予定をWindows上に表示します。 [GitHub](https://github.com/FURUYAN1234/codex-usage-overlay) · [Guide / 解説](https://note.com/happy_duck780/n/n98e53f17d74a)
 - **Local Handoff MCP** — Pass the current workspace and next steps between local coding agents. / CodexとAntigravityの間で作業フォルダーや次の工程を引き継ぎます。 [GitHub](https://github.com/FURUYAN1234/local-handoff-mcp) · [Guide / 解説](https://note.com/happy_duck780/n/n806c7bc6de94)
 
 ## CLIP Drop / 習作・ベータ版
