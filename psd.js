@@ -42,7 +42,7 @@
 
   function nativeMask(contours, width, height) {
     const fitter = typeof module !== 'undefined' && module.exports ? require('./contour-fit.js') : root.NazoriContours;
-    const paths = contours.map(contour => photoshopContour(fitter.fitContour(contour.points))).filter(knots => knots.length >= 2);
+    const paths = contours.map(contour => photoshopContour(contour.path ?? fitter.fitContour(contour.points, contour.edgeCrossing))).filter(knots => knots.length >= 2);
     const records = paths.reduce((count, knots) => count + 1 + knots.length, 2);
     const bytes = new Uint8Array(8 + 26 * records);
     const view = new DataView(bytes.buffer);
@@ -53,7 +53,7 @@
     for (const [index, knots] of paths.entries()) {
       if (knots.length > 65535) throw new Error('このペン線はPSDの1輪郭の点数上限を超えています。');
       view.setUint16(offset + 2, knots.length);
-      view.setInt16(offset + 4, index === 0 ? 1 : -1);
+      view.setInt16(offset + 4, index === 0 || contours[index].combine ? 1 : -1);
       view.setUint16(offset + 6, 2); // Opposite winding keeps counters transparent.
       offset += 26;
       for (const knot of knots) {
@@ -110,7 +110,7 @@
       return [
         fields([top, 4], [left, 4], [top + height, 4], [left + width, 4], [4, 2],
           ...[-1, 0, 1, 2].flatMap((id, index) => [[id, 2], [channels[index].size, 4]]),
-          ['8BIMnorm', 8], [255, 1], [0, 1], [hidden ? 2 : 0, 1], [0, 1],
+          ['8BIMnorm', 8], [layer.opacity ?? 255, 1], [0, 1], [hidden ? 2 : 0, 1], [0, 1],
           [extraSize, 4], [0, 4], [0, 4]),
         pascal, ...blocks,
       ];

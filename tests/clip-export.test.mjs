@@ -20,10 +20,14 @@ test('local CLIP route rejects foreign requests and explains missing Python; pub
       assert.match(html, /connect-src 'self'/);
       assert.match(html, /data-clip-export/);
       const endpoint = local.url + 'clip-export';
-      const request = headers => fetch(endpoint, { method: 'POST', headers,
+      const request = (headers, route = endpoint) => fetch(route, { method: 'POST', headers,
         body: new Blob([Uint8Array.of(1, 2, 3, 4, 5)], { type: 'application/vnd.nazori.clip-layers' }) });
       assert.equal((await request({ Origin: 'http://example.com' })).status, 403);
       assert.equal((await request({})).status, 403);
+      const vector = local.url + 'vector-ink';
+      assert.equal((await request({Origin:'https://example.invalid'}, vector)).status,403);
+      assert.equal((await request({Origin:new URL(local.url).origin}, vector)).status,503);
+      assert.equal((await fetch(vector)).status,405);
       const offline = await request({ Origin: new URL(local.url).origin });
       assert.equal(offline.status, 503);
       assert.equal(await offline.text(), 'clip-setup');

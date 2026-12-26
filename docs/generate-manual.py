@@ -229,7 +229,8 @@ def build():
     m.section("Edit the ink and colors", "Use the Object tool on the vector ink layer. Solid black areas and ambiguous lines are kept in a separate raster layer. Each fill is a separate layer, and the original is hidden. Show the fills in a line-art export to see the recovered colors.")
     m.paragraph("The Windows local server writes the file on your computer. Your artwork, strokes, and palettes stay on your device.")
     m.language = "ja"
-    m.start('v1.2.0\u3000元絵をレイヤー分解', "SVG / PSD / CLIP")
+    m.start('v1.3.0\u3000元絵をレイヤー分解', "SVG / PSD / CLIP")
+    m.paragraph("Windows版でCLIP保存が使えるときは、SVGとベクターPSDも同じ中心線を使います。PSDは濃度別のシェイプを選んで輪郭を編集します。Web版は画素の濃淡から輪郭を補正します。")
     m.paragraph('「画像一覧」で原稿の元絵を開き、「元絵をレイヤー分解」にチェックを入れます。トレス前の画像からも使えます。選択中のペンタッチや配色 A・B は使いません。通常のトレス結果や着色を保存するときはチェックを外します。線の読み取りのしきい値は分解にも反映します。')
     m.paragraph('1. 「表示する層」で主線、黒ベタ、網点トーン、ハッチング、濃淡トーン、保留・細部を単独で確認します。検出した層だけが候補に出ます。孤立した点を一律に消さず、保留・細部などに残します。')
     m.paragraph('2. カラーでは基本色、1影、2影、ハイライト、色トレス線を確認します。近所の同系色の広さと明るさから推定するため、逆光、厚塗り、暗い服では分類が入れ替わることがあります。影の境界線は青い補助線で、元絵とともに非表示で保存します。')
@@ -239,7 +240,8 @@ def build():
     m.paragraph('トレスと分解は端末内で行います。WindowsのCLIP保存では、クリスタの実描画から事前に求めた係数で線幅と濃度を補正します。利用者の原稿の学習や外部APIは不要です。')
     m.paragraph('スクリプトから開く場合は tools/open-clip-windows.ps1 に固定ドライブ上のコピーの絶対パスを指定します。区切りを統一し、標準のインストール先のクリスタに渡します。')
     m.language = "en"
-    m.start('v1.2.0 · Separate source layers', "SVG / PSD / CLIP")
+    m.start('v1.3.0 · Separate source layers', "SVG / PSD / CLIP")
+    m.paragraph("When Windows CLIP export is available, SVG and vector PSD share its stroke fitter. Edit the shapes by opacity in Photoshop. The web app fits outlines from pixel coverage.")
     m.paragraph('Open the original in Image library, then enable Separate source layers. You can start before tracing. This mode uses the source and reading threshold. Turn it off to export your pen and palette edits.')
     m.paragraph('1. Inspect Preview layer. Ink, solid black, repeated dots, hatching, grayscale washes and uncertain details appear when detected. The process keeps small isolated marks.')
     m.paragraph('2. For color art, inspect base colors, two shadow levels, highlights and colored lines. Nearby hues, area and luminance supply estimates. Backlighting, gradients and dark materials can confuse the grouping. Blue shadow guides and the original start hidden.')

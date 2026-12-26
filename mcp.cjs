@@ -29,7 +29,7 @@ const tool = {
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
 };
 
-function trace(workspace, { input, pen = 'g', strength = 100, threshold = 180,
+async function trace(workspace, convert, { input, pen = 'g', strength = 100, threshold = 180,
   includeLayeredSvg = false, includeVectorPsd = false, ...other }) {
   if (typeof input !== 'string' || !input || path.isAbsolute(input) || path.extname(input).toLowerCase() !== '.png'
       || !tool.inputSchema.properties.pen.enum.includes(pen) || !Number.isInteger(strength) || strength < 0 || strength > 100
@@ -65,7 +65,12 @@ function trace(workspace, { input, pen = 'g', strength = 100, threshold = 180,
   const roles = Object.keys(palette).map(hex => ({ id: hex, name: '原稿色 ' + hex, hex }));
   const layers = E.makeLayers(outputInk, layout, assignment, roles);
   const inkContours = pen === 'original' ? contours : E.traceInk(outputInk, 192);
-  const svg = E.makeSvg(image, inkContours, layers);
+  const vector = require('./vector-ink.js');
+  const fitted = convert ? vector.geometry(image, await vector.fit(image,layers,convert)) : null;
+  const vectorInk = fitted ? null : E.vectorContours(outputInk, 192);
+  const svg = fitted
+    ? await (await vector.exportInk(image,layers,'svg',false,image.isColor,null,fitted)).text()
+    : E.makeSvg(image, vectorInk, layers);
   const artifacts = [
     ['trace.png', PNG.encode(width, height, final)],
     ['trace.psd', Buffer.concat(PSD(image, layers, final))],
@@ -76,19 +81,22 @@ function trace(workspace, { input, pen = 'g', strength = 100, threshold = 180,
   if (includeLayeredSvg) {
     const sourcePng = 'data:image/png;base64,' + PNG.encode(width, height, rgba).toString('base64');
     artifacts.push(['trace-layers.svg', makeLayeredSvg(E, pen === 'original' ? image : outputInk,
-      pen === 'original' ? threshold : 192, layers, sourcePng, image.isColor)]);
+      pen === 'original' ? threshold : 192, layers, sourcePng, image.isColor, Infinity, fitted ? vector.svgInk(fitted,true) : null)]);
   }
-  if (includeVectorPsd) {
-    const { stack, flat, activeLayer } = E.makeVectorPsd(image, layers, final, inkContours);
+  if (includeVectorPsd && fitted) {
+    const file=await vector.exportInk(image,layers,'vector-psd',false,image.isColor,null,fitted);
+    artifacts.push(['trace-vector-pen.psd',Buffer.from(await file.arrayBuffer())]);
+  } else if (includeVectorPsd) {
+    const { stack, flat, activeLayer } = E.makeVectorPsd(image, layers, final, vectorInk);
     artifacts.push(['trace-vector-pen.psd', Buffer.concat(PSD(image, stack, flat, activeLayer))]);
   }
   const folder = fs.mkdtempSync(path.join(workspace, 'nazori-'));
   for (const [name, content] of artifacts) fs.writeFileSync(path.join(folder, name), content, { flag: 'wx' });
-  return { width, height, source: image.isColor ? 'color' : 'monochrome', colorLayers: layers.length - 2,
+  return { width, height, vectorMethod: fitted ? 'clip-strokes' : 'contours', source: image.isColor ? 'color' : 'monochrome', colorLayers: layers.length - 2,
     paths: artifacts.map(([name]) => path.relative(workspace, path.join(folder, name)).split(path.sep).join('/')) };
 }
 
-function createMcpSession(directory) {
+function createMcpSession(directory, convert) {
   const workspace = fs.realpathSync(directory);
   if (!fs.statSync(workspace).isDirectory()) throw new Error('A workspace directory is required.');
   let phase = 'new';
@@ -111,13 +119,12 @@ function createMcpSession(directory) {
     if (phase !== 'ready') return response({ id, error: { code: -32002, message: 'Initialize the MCP session first.' } });
     if (method === 'tools/list') return response({ id, result: { tools: [tool] } });
     if (method === 'tools/call' && params?.name === tool.name) {
-      try {
-        const result = trace(workspace, params.arguments ?? {});
-        return response({ id, result: { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result } });
-      } catch (error) {
+      return trace(workspace, convert, params.arguments ?? {}).then(result =>
+        response({ id, result: { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result } })
+      ).catch(error => {
         const message = error.code ? 'The PNG could not be opened or written inside the workspace.' : error.message;
         return response({ id, result: { isError: true, content: [{ type: 'text', text: message }] } });
-      }
+      });
     }
     return response({ id, error: { code: method === 'tools/call' ? -32602 : -32601, message: 'Unknown method or tool.' } });
   };
@@ -130,9 +137,15 @@ if (require.main === module) {
     process.stderr.write('Usage: node mcp.cjs --workspace <input/output directory>\n');
     process.exit(2);
   }
-  const dispatch = createMcpSession(process.argv[3]);
+  // Use the local, managed runtime when already installed. Never install
+  // components or search an arbitrary workspace for executables on STDIO.
+  const managed = process.platform==='win32' && process.env.LOCALAPPDATA &&
+    path.join(process.env.LOCALAPPDATA,'NazoriKun',require('./scripts/windows-runtimes.json').clip.directory,'python.exe');
+  const convert = managed && fs.existsSync(managed)
+    ? require('./scripts/clip-backend.mjs').createClipHandler(managed).fit : undefined;
+  const dispatch = createMcpSession(process.argv[3],convert);
   const input = readline.createInterface({ input: process.stdin, terminal: false });
-  input.on('line', line => {
+  input.on('line', async line => {
     let message;
     try {
       if (line.length > 65536) throw new Error('Request too large.');
@@ -142,7 +155,7 @@ if (require.main === module) {
     }
     const result = message === undefined
       ? { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Invalid JSON-RPC frame.' } }
-      : dispatch(message);
+      : await dispatch(message);
     if (result) process.stdout.write(JSON.stringify(result) + '\n');
   });
 }

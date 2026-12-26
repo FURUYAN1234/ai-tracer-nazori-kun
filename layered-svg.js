@@ -219,17 +219,17 @@
       if (edgeCount > edgeLimit) throw new Error('線が複雑なため、プレビュー寸法で保存してください。');
     });
     // Keep junctions, filled shapes and counters at their traced silhouette.
-    const contours = engine.traceInk({ width, height, ink: remaining }, threshold, edgeLimit - edgeCount);
+    const contours = engine.vectorContours({ width, height, ink: remaining }, threshold, edgeLimit - edgeCount);
     const outlines = engine.contourPathData(contours);
     if (outlines) strokes.push('<path id="ink-outlines" fill-rule="nonzero" d="' + outlines + '"/>');
     return { definitions: definitions.join(''), paths: strokes.join('') };
   }
 
-  function makeLayeredSvg(engine, inkImage, threshold, layers, sourcePng, includeFills, edgeLimit = Infinity) {
+  function makeLayeredSvg(engine, inkImage, threshold, layers, sourcePng, includeFills, edgeLimit = Infinity, fitted) {
     const { width, height } = inkImage;
     if (typeof sourcePng !== 'string' || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(sourcePng))
       throw new Error('元絵をPNGとして読み込めませんでした。');
-    const { definitions, paths } = makeLinePaths(engine, inkImage, threshold, edgeLimit);
+    const { definitions, paths } = fitted ?? makeLinePaths(engine, inkImage, threshold, edgeLimit);
     const raster = '<g id="source" inkscape:groupmode="layer" inkscape:label="元絵（ラスター）" style="display:none">'
       + '<image width="' + width + '" height="' + height + '" xlink:href="' + sourcePng + '"/></g>';
     const fills = includeFills ? '<g id="fills" inkscape:groupmode="layer" inkscape:label="塗り（ベクター）" fill-rule="nonzero">'

@@ -2,13 +2,13 @@
 (function (root) {
 // Fit closed pixel boundaries in image coordinates. Sharp structural corners and opposite
 // windings (holes) survive. Filtering samples by arc length decouples a path from the pixel grid.
-function fitContour(points) {
+function fitContour(points, edgeCrossing) {
   const n = points.length;
   if (n < 3) return '';
   const fmt = value => String(Math.round(value * 100) / 100);
   const xy = point => fmt(point[0]) + ' ' + fmt(point[1]);
   const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-  if (n === 4 && points.every(([x,y], i) => x === points[(i+1)%4][0] || y === points[(i+1)%4][1])) {
+  if (!edgeCrossing && n === 4 && points.every(([x,y], i) => x === points[(i+1)%4][0] || y === points[(i+1)%4][1])) {
     // True straight-edged rectangles stay straight, including rectangular counters.
     if (Math.max(distance(points[0], points[1]), distance(points[1], points[2])) <= 2) {
       const mid = (a,b) => [(a[0]+b[0])/2,(a[1]+b[1])/2];
@@ -26,7 +26,8 @@ function fitContour(points) {
   const length = points.reduce((sum,p,i) => {
     const q=points[(i+1)%n]; return sum+Math.abs(q[0]-p[0])+Math.abs(q[1]-p[1]);
   },0);
-  const xs=new Int32Array(length),ys=new Int32Array(length),pin=new Uint8Array(length);
+  const Samples=edgeCrossing ? Float64Array : Int32Array;
+  const xs=new Samples(length),ys=new Samples(length),pin=new Uint8Array(length);
   let index=0;
   for (let i=0;i<n;i++) {
     const a=points[i], b=points[(i+1)%n], prev=points[(i+n-1)%n];
@@ -36,6 +37,18 @@ function fitContour(points) {
     for (let k=0;k<steps;k++,index++) {xs[index]=a[0]+dx*k;ys[index]=a[1]+dy*k;}
   }
   const wrap = i => (i+length)%length;
+  if (edgeCrossing) {
+    // Each edge of the selected pixel ring crosses the half-ink contour once.
+    // Connect those actual crossings (marching squares) before simplifying.
+    // Intersecting displacements at a grid corner would widen thin T-junctions.
+    const gridX=xs.slice(), gridY=ys.slice();
+    pin.fill(0);
+    for (let i=0; i<length; i++) {
+      const next=wrap(i+1);
+      const crossing=edgeCrossing(gridX[i],gridY[i],gridX[next],gridY[next]);
+      xs[i]=crossing[0]; ys[i]=crossing[1];
+    }
+  }
   const reach=Math.min(5,Math.floor((length-1)/4));
   const turn=new Float32Array(length);
   if (reach>=2) {
@@ -56,7 +69,7 @@ function fitContour(points) {
     }
   }
   const x=new Float64Array(length),y=new Float64Array(length);
-  const weights=[1,.86,.57,.29,.12], radius=Math.min(weights.length-1,reach);
+  const weights=edgeCrossing ? [1,.28] : [1,.86,.57,.29,.12], radius=Math.min(weights.length-1,reach);
   for (let i=0;i<length;i++) {
     let sx=xs[i],sy=ys[i],weight=1;
     if (!pin[i]) for(const side of [-1,1]) {
@@ -86,7 +99,7 @@ function fitContour(points) {
   const stack=[];
   for(let i=1;i<anchors.length;i++)stack.push([anchors[i-1],anchors[i]]);
   // Maximum distance to the simplified polyline in source pixels.
-  const tolerance=length<24 ? .20 : .42;
+  const tolerance=length<24 ? .20 : edgeCrossing ? .23 : .42;
   while(stack.length) {
     const [a,b]=stack.pop(),p=a%length,q=b%length;
     const dx=x[q]-x[p],dy=y[q]-y[p],norm=dx*dx+dy*dy;
@@ -109,7 +122,7 @@ function fitContour(points) {
     const ax=(prev[0]-p[0])/al,ay=(prev[1]-p[1])/al,bx=(next[0]-p[0])/bl,by=(next[1]-p[1])/bl;
     // Limit corner rounding by perpendicular error while retaining a common tangent.
     const turn=Math.hypot(ax+bx,ay+by);
-    const trim=Math.min(.5*al,.5*bl,1.05/Math.max(.001,turn));
+    const trim=Math.min(.5*al,.5*bl,(edgeCrossing ? .60 : 1.05)/Math.max(.001,turn));
     return {p,entry:[p[0]+ax*trim,p[1]+ay*trim],exit:[p[0]+bx*trim,p[1]+by*trim],sharp:false};
   });
   const parts=['M',xy(pieces[pieces.length-1].exit)];
@@ -120,11 +133,12 @@ function fitContour(points) {
   return parts.join('')+'Z';
 }
 
-  // Fit centre position and width together so a straight pen line stays easy to edit.
+// Fit centre position and width together so a straight pen line stays easy to edit.
 // Both tolerances are in source pixels; endpoints and sustained changes of width survive.
-function fitStroke(samples) {
+function fitStroke(samples, preserve = false) {
   const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
   const last = samples.length-1;
+  if (preserve) return strokeCurve(samples);
   const smooth = samples.map((point,i) => {
     if (!i || i===last) return point;
     const prev=samples[i-1], next=samples[i+1];
@@ -157,7 +171,11 @@ function fitStroke(samples) {
     if (peak<0 && span>maxInterval) peak=middle;
     if (peak>=0) {keep[peak]=1;segments.push([a,peak],[peak,b]);}
   }
-  const knots=smooth.filter((_,i)=>keep[i]);
+  return strokeCurve(smooth.filter((_,i)=>keep[i]));
+}
+
+function strokeCurve(knots) {
+  const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
   const decimal=n=>String(Math.round(n*100)/100);
   let center='M'+decimal(knots[0].x)+' '+decimal(knots[0].y);
   for (let i=1;i<knots.length;i++) {

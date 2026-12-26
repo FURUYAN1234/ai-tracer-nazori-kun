@@ -1,4 +1,4 @@
-# AI Tracer Nazori-kun / AIトレーサー なぞり君 v1.2.0
+# AI Tracer Nazori-kun / AIトレーサー なぞり君 v1.3.0
 
 [![Open the web app / Webアプリを開く](docs/assets/button-open.png)](https://furuyan1234.github.io/ai-tracer-nazori-kun/)
 <a href="https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/heads/main.zip"><img src="docs/assets/button-download-zip.png" alt="Download the Windows source ZIP / Windows向けソースZIPをダウンロード" width="232" height="53"></a>
@@ -31,6 +31,20 @@ Once setup finishes, the launcher can reuse the installed components offline. If
 Launch the Windows app from `start_nazori.bat`, trace an illustration, and select **CLIP STUDIO PAINT (.clip)** under **File format**. Start with Palette A or B to keep its fills visible, or open the line-art result to start on white paper with the fills hidden. / `start_nazori.bat` からWindowsローカル版を起動し、イラストをトレスします。トレス結果の**保存形式**で **CLIP STUDIO PAINT (.clip)** を選びます。配色A・Bを選ぶと塗りが見える状態で保存でき、線画を選ぶと色別の塗りを非表示にした白地で開きます。
 
 In CLIP STUDIO PAINT, select **ペン線（ベクター）** and use the Object tool to move a fitted stroke or the Line Width tool to adjust it. Separate raster layers hold the remaining black areas, the color fills, the hidden original and the paper. If an original-size export exceeds the processing limits, switch to **Preview size**. The local service keeps the artwork on your computer. / クリスタで **ペン線（ベクター）** を選び、オブジェクトツールで線を動かしたり、線幅修正で太さを変えたりできます。残りの線とベタ、色別の塗り、非表示の元絵、用紙は別レイヤーです。元寸が処理の上限を超えるときは **プレビュー寸法** を選びます。原稿は端末内で処理します。
+
+## v1.3.0 · Shared stroke fitting / SVG・PSDとCLIPの線を揃える
+
+Start the Windows app and choose SVG (variable width), SVG (outlines) or PSD (vector ink) in Image preview. When CLIP export is available, all three use its stroke fitter. Use Palette A, Palette B, Line art or Separate source layers. Separation also finds fine lines in tone layers and removes transferred ink from those layers. No API key or cloud upload is needed.
+
+Edit the center and width in Inkscape or move the edges of outlined SVG paths. In Photoshop use Direct Selection on a vector ink shape grouped by opacity. Unsupported fragments stay editable as residual contours. PSD stores width in the outline and has no CLIP pen-pressure controls. Raster PSD remains available. The static web app corrects contours from local coverage and finds supported width paths in JavaScript without running the Windows CLIP fitter.
+
+Windows版で起動し、画像プレビューから「SVG（可変幅・筆圧風）」「SVG（輪郭）」「PSD（ベクターのペン線）」を選びます。CLIP保存が使える環境では、どれも同じ処理で中心線と太さを推定します。配色A・Bや線画のほか、「元絵をレイヤー分解」でも使えます。原稿の分解ではトーンに残る細い線も調べ、移した線を元の層から引きます。追加のキーやクラウドへの画像送信は不要です。
+
+可変幅SVGはInkscapeで中心線や太さを、輪郭SVGは外形を編集します。Photoshopでは「線（ベクター）」の濃度別のシェイプを選び、ダイレクト選択ツールで輪郭を動かします。線に分けきれない部分は残りの輪郭として編集できます。PSDの太さは輪郭に反映され、CLIPの筆圧操作とは異なります。従来のラスターPSDも選べます。Web版は端末内のJavaScriptで濃淡から輪郭を補正し、可変幅化できる線を抽出します。Windows版のCLIP処理は実行しません。
+
+We separated the bundled kite maker and watchmaker at 1122 × 1402. For each pixel we took the largest absolute RGB channel error against the source and averaged across the page (0–255, lower is closer). From v1.2.0 to v1.3.0 the variable-width SVG errors in Inkscape 1.2.2 changed from 1.90 to 1.46 and 11.11 to 5.87. Vector PSD errors in Photoshop 26.11.1 changed from 1.84 to 1.46 and 11.20 to 5.86. Width paths rose from 421 to 2,265 and 949 to 9,703 respectively. On the latter SVG, pixels above eight levels of error increased from 191,397 to 227,503 while those above 64 fell from 112,838 to 16,771. These measurements cover two images and cannot establish original pen order or accuracy on other pages.
+
+付属の「凧職人」「時計職人」を1122 × 1402画素で分解し、v1.2.0と比較した。元画像と同じ寸法で開いた各画素のRGB絶対差の最大値を、全画素で平均した（0～255、小さいほど一致）。Inkscape 1.2.2の可変幅SVGは順に1.90→1.46、11.11→5.87。Photoshop 26.11.1のベクターPSDは1.84→1.46、11.20→5.86。可変幅パスは421→2,265本、949→9,703本。後者のSVGで差が8を超える画素は191,397から227,503に増え、64を超える画素は112,838から16,771に減った。小さな差まで一様に減るわけではない。2原稿の実測であり、元の筆順や他の原稿での精度は保証しない。
 
 ## v1.2.0 · From a hairline to an editable stroke / 髪の細い線を一本ずつ編集する
 
@@ -527,6 +541,8 @@ Independent engine tests / エンジンの単体検証
 node --test engine.test.cjs
 ```
 
+MCP reports the method as "vectorMethod". The Windows HTTP server uses its configured CLIP runtime. Direct STDIO uses the installed managed runtime when present. Otherwise it uses the portable JavaScript method. / MCPの結果に処理方法を示す「vectorMethod」が入ります。WindowsのHTTP版では起動時に接続したCLIP環境を、直接起動するSTDIO版では導入済みの専用環境を使います。環境がない場合はJavaScriptで処理します。
+
 Set `includeVectorPsd: true` on `nazori_trace_png` to also save `trace-vector-pen.psd`. The regular raster PSD is written as usual. / `nazori_trace_png` で `includeVectorPsd: true` を指定すると `trace-vector-pen.psd` も保存します。従来のラスターPSDも出力します。
 
 ## AI Manga Creative Suite applications / 関連アプリ・プラグイン
@@ -569,6 +585,10 @@ Set `includeVectorPsd: true` on `nazori_trace_png` to also save `trace-vector-pe
 - [GitHub](https://github.com/FURUYAN1234/clip-drop) · [note](https://note.com/happy_duck780/n/n8a38199a75db)
 
 ## ChangeLog / 更新履歴
+
+### v1.3.0
+
+- Shared Windows stroke fitting, editable PSD shapes and subpixel contours. / Windows版の中心線抽出を共通化し、PSDのシェイプと濃淡の輪郭を改善しました。
 
 ### v1.2.0
 

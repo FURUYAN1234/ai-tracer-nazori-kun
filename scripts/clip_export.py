@@ -1361,6 +1361,57 @@ def prepare_brush_lines(records):
     return lines, residual
 
 
+def vector_profiles(lines):
+    """Convert PAINT dab radius to geometric half-width at equal integrated ink.
+
+    Integrate the measured profile across each sample. A path gets one opacity
+    (shared by SVG and PSD), with local pressure carried by the width handles.
+    """
+    if not lines:
+        return []
+    points = np.concatenate(lines)
+    ends = np.cumsum([len(line) for line in lines])
+    starts = np.r_[0, ends[:-1]]
+    radii, pressure = points[:, 2:4].T
+    # The measured transition only spans the outer 2.25 pixels.
+    depth = np.minimum(radii, 2.25)
+    from clip_refine import _spline_depth
+    peak = _spline_depth(radii, pressure, np.zeros_like(radii))
+    integral = peak * (radii - depth)
+    for i in range(12):
+        distance = radii - (i + .5) * depth / 12
+        integral += _spline_depth(radii, pressure, distance) * depth / 12
+    # Use a bounded number of native shape layers for the different densities.
+    opacity = np.clip(np.rint(np.maximum.reduceat(peak, starts)*4), 1, 4)
+    widths = integral * 4 / np.repeat(opacity, ends-starts)
+    fitted = np.column_stack((points[:, :2], np.maximum(.035, widths))).round(4)
+    return [[int(level), fitted[a:b].tolist()] for level, a, b in zip(opacity, starts, ends)]
+
+
+def write_vectors(source, destination):
+    with gzip.open(source, "rb") as stream:
+        width, height, records = read_payload(stream)
+    before = [pixels for _, pixels in records]
+    lines, residual = prepare_brush_lines(records)
+    # The fitter can transfer fine strokes out of other separated planes.
+    # Return changed alpha only, never the original or duplicate RGB data.
+    planes = {0: residual}
+    for i, (_, pixels) in enumerate(records[1:-2], 1):
+        if pixels is not before[i]:
+            planes[i] = pixels[:, :, 3]
+    header = json.dumps(dict(width=width, height=height, planes=list(planes),
+                             strokes=vector_profiles(lines)), allow_nan=False,
+                        separators=(",", ":")).encode("ascii")
+    with gzip.open(destination, "wb", compresslevel=2) as stream:
+        stream.write(struct.pack("<I", len(header)))
+        stream.write(header)
+        for plane in planes.values():
+            stream.write(plane.tobytes())
+    ink = before[0][:, :, 3] >= 64
+    covered = np.count_nonzero(ink & (residual == 0))
+    return {"strokes": len(lines), "coverage": round(100*covered/max(1, np.count_nonzero(ink)), 1)}
+
+
 def write_clip(source, destination):
     with gzip.open(source, "rb") as stream:
         width, height, records = read_payload(stream)
@@ -1409,7 +1460,8 @@ if __name__ == "__main__":
         print("ready")
     else:
         try:
-            print(json.dumps(write_clip(Path(sys.argv[1]), Path(sys.argv[2]))))
+            writer = write_vectors if sys.argv[3:] == ["--vectors"] else write_clip
+            print(json.dumps(writer(Path(sys.argv[1]), Path(sys.argv[2]))))
         except (ValueError, KeyError, TypeError, IndexError, struct.error, gzip.BadGzipFile, EOFError) as error:
             print("ink-too-complex" if str(error) == "ink-too-complex" else "invalid-image", file=sys.stderr)
             sys.exit(2)

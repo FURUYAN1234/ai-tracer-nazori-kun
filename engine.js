@@ -120,6 +120,44 @@
     return contours;
   }
 
+  // Sample the actual half-ink crossing, as in the manga exporter. Keep
+  // topology from the chosen threshold, including isolated pale marks.
+  function vectorContours(image, threshold, edgeLimit) {
+    const rings = traceInk(image, threshold, edgeLimit);
+    const {width, height, ink} = image;
+    if (!ink.some(v => v > 0 && v < 255)) return rings;
+    const sample = (x,y) => x<0 || x>=width || y<0 || y>=height ? 255 : ink[y*width+x];
+    function offset(a,b) {
+      if (a === b) return 0;
+      // A faint local peak may never reach 50% black.
+      const level = Math.min(Math.max(127.5, Math.min(a,b)), Math.max(a,b));
+      return Math.max(-.45, Math.min(.45, (level-a)/(b-a)-.5));
+    }
+    function edgeCrossing(x,y,u,v) {
+      if (x === u) {
+        const row = Math.min(y,v);
+        return [x+offset(sample(x-1,row),sample(x,row)),row+.5];
+      }
+      const col = Math.min(x,u);
+      return [col+.5,y+offset(sample(col,y-1),sample(col,y))];
+    }
+    return rings.map(ring => {
+      // Marching squares rounds off up to half of an isolated dot. Keep
+      // tiny counters and dense fragments on the pixel grid. A one-pixel
+      // mark gets a centred square of the same integrated optical density.
+      if (ring.length===4) {
+        const [x,y]=ring.points[0];
+        const clockwise=ring.points[1][0]>x;
+        const fill=clockwise ? (255-sample(x,y))/255 : 1;
+        const d=(1-Math.sqrt(fill))/2;
+        const path='M'+ring.points.map(([u,v])=>[u===x?u+d:u-d,v===y?v+d:v-d]
+          .map(n=>Math.round(n*1000)/1000).join(' ')).join('L')+'Z';
+        return {...ring,path};
+      }
+      return ring.length<=16 ? ring : {...ring,edgeCrossing};
+    });
+  }
+
   function rebuildInk({ width, height, ink }, threshold, edgeLimit) {
     const contours = traceInk({ width, height, ink }, threshold, edgeLimit);
     const rebuilt = new Uint8Array(ink.length).fill(255);
@@ -489,7 +527,7 @@
 
   function contourPathData(shapes) {
     const fitter = typeof module !== 'undefined' && module.exports ? require('./contour-fit.js') : root.NazoriContours;
-    return shapes.map(({points}) => fitter.fitContour(points)).join('');
+    return shapes.map(({points, edgeCrossing, path}) => path ?? fitter.fitContour(points, edgeCrossing)).join('');
   }
 
   function svgColorPaths(layers, edgeLimit, namedLayers = false) {
@@ -593,7 +631,7 @@
     return new Blob([zipped], { type: 'application/vnd.nazori.clip-layers' });
   }
 
-  const engine = { clipPayload, segment, regionAt, resolveColors, paint, traceInk, rebuildInk, inkTimeline, traceWeight, inkCrossSection, stylizeInk,
+  const engine = { clipPayload, segment, regionAt, resolveColors, paint, traceInk, vectorContours, rebuildInk, inkTimeline, traceWeight, inkCrossSection, stylizeInk,
     inspectRaster, sampleColors, swatchHex, makeLayers, rasterPsdLayers, makeVectorPsd, makeSvg, contourPathData, svgColorPaths };
   if (typeof module !== 'undefined' && module.exports) module.exports = engine;
   else root.KomaEngine = engine;

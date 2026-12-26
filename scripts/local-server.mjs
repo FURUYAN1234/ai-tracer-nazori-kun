@@ -77,14 +77,14 @@ export async function startLocalServer({ dist, workspace, port, version = '', cl
       if (message.method !== 'initialize' || !Object.hasOwn(message, 'id')) return send(response, 400);
       for (const [id, entry] of sessions) if (now - entry.usedAt > idleTimeout) sessions.delete(id);
       if (sessions.size >= 32) return send(response, 503);
-      const dispatch = mcp.createMcpSession(workspace);
+      const dispatch = mcp.createMcpSession(workspace, handleClip?.fit);
       const result = dispatch(message);
       const newId = randomUUID();
       sessions.set(newId, { dispatch, usedAt: now, protocol: result.result.protocolVersion });
       return send(response, 200, JSON.stringify(result), { ...headers, 'MCP-Session-Id': newId });
     }
     session.usedAt = now;
-    const result = session.dispatch(message);
+    const result = await session.dispatch(message);
     return result ? send(response, 200, JSON.stringify(result), headers) : send(response, 202);
   }
 
@@ -96,7 +96,8 @@ export async function startLocalServer({ dist, workspace, port, version = '', cl
           (request.headers.origin && request.headers.origin !== 'http://' + host)) return send(response, 403);
       if (!request.url?.startsWith('/') || request.url.startsWith('//')) return send(response, 400);
       const path = new URL(request.url, 'http://' + host).pathname;
-      if (path === '/clip-export' && handleClip) return await handleClip(request, response, host);
+      if ((path === '/clip-export' || path === '/vector-ink') && handleClip)
+        return await handleClip(request, response, host, path === '/vector-ink');
       if (path === '/mcp' || path === '/status') {
         if (!authorized(request.headers.authorization)) return send(response, 401);
         if (path === '/mcp') return await handleMcp(request, response);

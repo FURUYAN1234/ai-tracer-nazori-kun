@@ -834,7 +834,7 @@
         worker.terminate();
         callback(value);
       };
-      const timeout = setTimeout(() => finish(reject, new Error('元寸保存が時間内に終わりませんでした。プレビュー寸法で保存できます。')), 120000);
+      const timeout = setTimeout(() => finish(reject, new Error('保存が時間内に終わりませんでした。プレビュー寸法でお試しください。')), clipEnabled ? 180000 : 120000);
       worker.onmessage = ({ data }) => data.result ? finish(resolve, data.result) : data.blob
         ? finish(resolve, data.blob)
         : finish(reject, new Error(data.error || '元寸で保存できませんでした。'));
@@ -843,7 +843,7 @@
       try {
         const { width, height, markers, barriers, sourceRoles, palette: sourcePalette,
           originalFile, originalWidth, originalHeight } = panel;
-        worker.postMessage({ separate, preview:preview?{width,height,rgba:panel.rgba,sourceRgba:panel.sourceRgba,sourcePng:panel.sourcePng}:null,
+        worker.postMessage({ precision: clipEnabled, separate, preview:preview?{width,height,rgba:panel.rgba,sourceRgba:panel.sourceRgba,sourcePng:panel.sourcePng}:null,
           file: preview?null:originalFile, originalWidth:preview?width:originalWidth,originalHeight:preview?height:originalHeight,
           panel: { width, height, markers, barriers, sourceRoles, palette: sourcePalette },
           roles: panelRoles(panel), threshold: state.threshold, pen: state.pen, strength: state.strength,
@@ -913,7 +913,7 @@
     const rendered = E.paint(pen, model.layout, assignments, colors);
     const { stack, flat, activeLayer } = vector
       ? E.makeVectorPsd(panel, base, rendered,
-        state.pen === 'original' ? model.contours : E.traceInk(pen, 192))
+        E.vectorContours(pen, 192))
       : { stack: E.rasterPsdLayers(base, mode === 'ink'), flat: rendered };
     const layers = window.KomaPSD(panel, stack, flat, activeLayer);
     const suffix = vector ? vectorPsdSuffix(panel, mode) : rasterPsdSuffix(panel, mode);
@@ -926,7 +926,7 @@
     const pen = styled(model);
     // The interchange path uses the visible pen silhouette at half opacity.
     const layered = format === 'layered-svg';
-    const contours = layered ? [] : state.pen === 'original' ? model.contours : E.traceInk(pen, 192);
+    const contours = format !== 'json' ? [] : state.pen === 'original' ? model.contours : E.traceInk(pen, 192);
     if (format === 'svg' || layered) {
       const assignments = assignedColors(panel, model.layout);
       const roles = mode === 'ink' ? [] : panelRoles(panel).map(role => ({ ...role, hex: role[mode] }));
@@ -934,7 +934,7 @@
       const xml = layered
         ? window.NazoriSvg.makeLayeredSvg(E, state.pen === 'original' ? panel : pen,
           state.pen === 'original' ? state.threshold : 192, layers, output(panel, 'source').toDataURL('image/png'), mode !== 'ink')
-        : E.makeSvg(panel, contours, layers);
+        : E.makeSvg(panel, E.vectorContours(pen, 192), layers);
       const suffix = mode === 'b' ? '-b' : mode === 'ink' && panelHasColor(panel) ? '-ink' : '';
       downloadExport(new Blob([xml], { type: 'image/svg+xml' }), panel.name + suffix + (layered ? '-layers' : '') + '.svg');
     } else {
@@ -1591,13 +1591,14 @@
     if ($('export-type').selectedOptions[0]?.disabled) return;
     const original = panel.originalFile && $('export-size').value === 'original';
     const separate=$('separate').checked;
-    if (original || type === 'clip' || separate) {
+    const precision = clipEnabled && ['svg', 'layered-svg', 'vector-psd'].includes(type);
+    if (original || type === 'clip' || separate || precision) {
       savingExport = true;
       const locked = ['export','separate','split-plane', 'export-type', 'export-size', 'close-export', 'import', 'open-project', 'save-project',
         'work-screen', 'image-screen'].map($);
       const previous = locked.map(input => input.disabled);
       locked.forEach(input => { input.disabled = true; });
-      writeMessage('export-status', type === 'clip' ? t('CLIPを書き出し中…', 'Writing CLIP…') : separate ? t('分解レイヤーを保存中…','Saving layers…') : '元寸で処理中…');
+      writeMessage('export-status', precision ? t('中心線と線幅を解析中…', 'Fitting strokes and widths…') : type === 'clip' ? t('CLIPを書き出し中…', 'Writing CLIP…') : separate ? t('分解レイヤーを保存中…','Saving layers…') : '元寸で処理中…');
       try {
         if(separate) {
           const blob=await originalExport(panel,mode,type,variant,true,!original);
@@ -1612,12 +1613,12 @@
           await saveClip(payload, panel.name + rasterPsdSuffix(panel, mode) + (original ? '-original' : '') + '.clip');
           return;
         }
-        const blob = await originalExport(panel, mode, type, variant);
+        const blob = await originalExport(panel, mode, type, variant, false, !original);
         const suffix = type === 'vector-psd' ? vectorPsdSuffix(panel, mode) : type === 'psd' ? rasterPsdSuffix(panel, mode)
           : type === 'png' ? '-' + mode : type === 'json' ? '-coordinates'
           : mode === 'b' ? '-b' : (type === 'svg' || type === 'layered-svg') && mode === 'ink' && panelHasColor(panel) ? '-ink' : '';
         const extension = type === 'layered-svg' ? 'svg' : type === 'vector-psd' ? 'psd' : type;
-        downloadExport(blob, panel.name + suffix + (type === 'layered-svg' ? '-layers' : '') + '-original.' + extension);
+        downloadExport(blob, panel.name + suffix + (type === 'layered-svg' ? '-layers' : '') + (original ? '-original.' : '.') + extension);
       } catch (error) {
         writeMessage('export-status', error.message || '元寸で保存できませんでした。プレビュー寸法で保存できます。');
       } finally {

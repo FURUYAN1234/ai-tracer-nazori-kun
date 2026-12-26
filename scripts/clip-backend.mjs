@@ -33,41 +33,55 @@ export async function checkClipPython(python, { reportTimeout = false } = {}) {
   }
 }
 
+// A single queue slot covers CLIP, browser vectors and the paired HTTP MCP.
 export function createClipHandler(python, send) {
   let busy = false;
-  return async (request, response, host) => {
+  async function convert(request, vectors) {
+    if (busy) throw new Error('clip-busy');
+    busy = true;
+    let folder;
+    try {
+      await access(python);
+      folder = await mkdtemp(join(tmpdir(), 'nazori-clip-'));
+      const input = join(folder, 'layers.dat');
+      const output = join(folder, vectors ? 'strokes.bin' : 'export.clip');
+      await pipeline(request, createWriteStream(input, { flags: 'wx' }));
+      const { stdout } = await run(python, [input, output, ...(vectors ? ['--vectors'] : [])], 120_000);
+      const info = JSON.parse(stdout);
+      return {bytes:await readFile(output),info};
+    } finally {
+      busy = false;
+      if (folder) await rm(folder, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  async function handle(request, response, host, vectors = false) {
     if (request.method !== 'POST') return send(response, 405, undefined, { Allow: 'POST' });
     if (request.headers.origin !== 'http://' + host) return send(response, 403);
     if (request.headers['content-type'] !== clipMediaType) return send(response, 415);
     const size = Number(request.headers['content-length']);
     if (!Number.isSafeInteger(size) || size <= 4 || size > maxUpload)
       return send(response, 413, 'clip-size', { Connection: 'close' });
-    if (busy) return send(response, 429, 'clip-busy', { Connection: 'close' });
-    busy = true;
-    let folder;
     try {
-      if (!python || !await access(python).then(() => true, () => false))
-        return send(response, 503, 'clip-setup', { Connection: 'close' });
-      folder = await mkdtemp(join(tmpdir(), 'nazori-clip-'));
-      const input = join(folder, 'layers.dat');
-      const output = join(folder, 'export.clip');
-      await pipeline(request, createWriteStream(input, { flags: 'wx' }));
-      const { stdout } = await run(python, [input, output], 120_000);
-      const info = JSON.parse(stdout);
-      return send(response, 200, await readFile(output), {
+      const {bytes,info} = await convert(request, vectors);
+      return send(response, 200, bytes, {
         'Content-Type': 'application/octet-stream',
         'X-Nazori-Clip-Strokes': info.strokes,
         'X-Nazori-Clip-Coverage': info.coverage,
       });
     } catch (error) {
+      if (error.message === 'clip-busy') return send(response, 429, 'clip-busy', { Connection: 'close' });
       const reason = error.stderr?.trim();
       if (reason === 'ink-too-complex') return send(response, 422, 'clip-complex');
       if (reason === 'invalid-image') return send(response, 400, 'clip-invalid');
       if (!await checkClipPython(python)) return send(response, 503, 'clip-setup', { Connection: 'close' });
       return send(response, 500, 'clip-failed');
-    } finally {
-      busy = false;
-      if (folder) await rm(folder, { recursive: true, force: true }).catch(() => {});
     }
+  }
+  handle.fit = async payload => {
+    if (payload.size > maxUpload) throw Error('clip-size');
+    const {bytes} = await convert(payload.stream(), true);
+    return new Response(bytes);
   };
+  return handle;
 }

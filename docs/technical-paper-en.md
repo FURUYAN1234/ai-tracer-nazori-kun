@@ -1,6 +1,14 @@
-# AI Tracer Nazori-kun v1.2.0 Technical Report
+# AI Tracer Nazori-kun v1.3.0 Technical Report
 
-December 16, 2026 · FURU
+December 26, 2026 · FURU
+
+## v1.3.0 · Shared stroke fitting / SVG・PSDとCLIPの線を揃える
+
+Start the Windows app and choose SVG (variable width), SVG (outlines) or PSD (vector ink) in Image preview. When CLIP export is available, all three use its stroke fitter. Use Palette A, Palette B, Line art or Separate source layers. Separation also finds fine lines in tone layers and removes transferred ink from those layers. No API key or cloud upload is needed.
+
+Edit the center and width in Inkscape or move the edges of outlined SVG paths. In Photoshop use Direct Selection on a vector ink shape grouped by opacity. Unsupported fragments stay editable as residual contours. PSD stores width in the outline and has no CLIP pen-pressure controls. Raster PSD remains available. The static web app corrects contours from local coverage and finds supported width paths in JavaScript without running the Windows CLIP fitter.
+
+We separated the bundled kite maker and watchmaker at 1122 × 1402. For each pixel we took the largest absolute RGB channel error against the source and averaged across the page (0–255, lower is closer). From v1.2.0 to v1.3.0 the variable-width SVG errors in Inkscape 1.2.2 changed from 1.90 to 1.46 and 11.11 to 5.87. Vector PSD errors in Photoshop 26.11.1 changed from 1.84 to 1.46 and 11.20 to 5.86. Width paths rose from 421 to 2,265 and 949 to 9,703 respectively. On the latter SVG, pixels above eight levels of error increased from 191,397 to 227,503 while those above 64 fell from 112,838 to 16,771. These measurements cover two images and cannot establish original pen order or accuracy on other pages.
 
 ## v1.2.0 · From a hairline to an editable stroke
 

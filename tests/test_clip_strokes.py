@@ -1189,6 +1189,22 @@ class ClipStrokesTests(unittest.TestCase):
             self.assertFalse(saved[43, 12:100, 3].any())
             np.testing.assert_array_equal(saved[50, 12:100], hatch[14, 2:90])
             self.assertEqual(len(doc.vector_layers()[0].strokes), 4)
+            from clip_export import write_vectors
+            packet = Path(tmp)/'strokes.bin'
+            self.assertEqual(write_vectors(src, packet)["strokes"], 4)
+            with gzip.open(packet, 'rb') as stream:
+                info = json.loads(stream.read(struct.unpack('<I', stream.read(4))[0]))
+                self.assertEqual(len(info["strokes"]), 4)
+                self.assertIn(1, info["planes"])
+                for level, points in info["strokes"]:
+                    self.assertIn(level, (1, 2, 3, 4))
+                    self.assertTrue(all(r > 0 for x, y, r in points))
+                for index in info["planes"]:
+                    layer = meta[index]
+                    plane = np.frombuffer(stream.read(layer["height"]*layer["width"]), dtype=np.uint8)
+                    if index == 1:
+                        self.assertFalse(plane.reshape(detail.shape[:2])[7, 12:100].any())
+                self.assertEqual(stream.read(), b'')
             meta[0]['hidden'] = True
             header = json.dumps(dict(width=128, height=80, layers=meta)).encode()
             with gzip.open(src, 'wb') as stream:
