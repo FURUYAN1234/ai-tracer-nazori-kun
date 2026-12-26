@@ -1,12 +1,12 @@
 'use strict';
-const dependencies = ['contour-fit.js', 'engine.js', 'separation.js', 'layered-svg.js', 'psd.js', 'raster-source.js'];
+const dependencies = ['contour-fit.js', 'engine.js', 'separation.js', 'layered-svg.js', 'psd.js', 'raster-source.js', 'vector-ink.js'];
 importScripts(...dependencies.map(file => file + self.location.search));
 
 const engine = self.KomaEngine;
 const raster = self.NazoriRaster;
 const limits = { edges: 1_500_000, regions: 150_000, layerBytes: 240 * 1024 * 1024 };
 
-self.onmessage = async ({ data: { file, separate, preview, originalWidth, originalHeight, panel, roles, threshold, pen, strength, mode, type, variant } }) => {
+self.onmessage = async ({ data: { file, precision, separate, preview, originalWidth, originalHeight, panel, roles, threshold, pen, strength, mode, type, variant } }) => {
   try {
     const { width, height } = preview || await raster.inspectFile(file);
     if (!raster.canExportOriginal(width, height)) throw new Error('元寸保存は1,600万画素以下です。');
@@ -32,7 +32,9 @@ self.onmessage = async ({ data: { file, separate, preview, originalWidth, origin
       const source = preview || await raster.readPngSource(file,width,height,type==='svg'||type==='layered-svg');
       if (source?.sourceRgba) image.sourceRgba = source.sourceRgba;
       let blob;
-      if (type === 'clip') blob=await engine.clipPayload(image,result.layers);
+      if (precision && ['svg','layered-svg','vector-psd'].includes(type)) {
+        blob = await self.NazoriVector.exportInk(image, result.layers, type, true, true, source);
+      } else if (type === 'clip') blob=await engine.clipPayload(image,result.layers);
       else if (type === 'psd'||type === 'vector-psd') {
         blob=new Blob(S.psd(engine,self.KomaPSD,image,result,type==='vector-psd'),{type:'image/vnd.adobe.photoshop'});
       } else if(type==='svg'||type==='layered-svg') {
@@ -59,7 +61,15 @@ self.onmessage = async ({ data: { file, separate, preview, originalWidth, origin
     const styled = engine.stylizeInk(rebuilt, pen, strength / 100);
     const shape = { width: image.width, height: image.height };
     let blob;
-    if (type === 'json') {
+    if (precision && ['svg','layered-svg','vector-psd'].includes(type)) {
+      const layout = engine.segment(image, threshold, edits.barriers, limits.regions);
+      const assignments = engine.resolveColors(layout, edits.markers, panel.sourceRoles);
+      const selected = mode === 'ink' ? [] : roles.map(role => ({ ...role, hex: role[mode] }));
+      const base = engine.makeLayers(styled, layout, assignments, selected, limits.layerBytes - image.rgba.byteLength);
+      const source = preview || await raster.readPngSource(file,width,height,type === 'layered-svg');
+      if (source?.sourceRgba) image.sourceRgba = source.sourceRgba;
+      blob = await self.NazoriVector.exportInk(image, base, type, false, mode !== 'ink', source);
+    } else if (type === 'json') {
       const inkContours = pen === 'original' ? contours : engine.traceInk(styled, 192, limits.edges);
       const data = { format: 'nazori-coordinates/1', units: 'px', origin: 'top-left', ...shape, pen, strength,
         inkContours: inkContours.map(({ points }) => ({ closed: true, points })),
@@ -80,7 +90,7 @@ self.onmessage = async ({ data: { file, separate, preview, originalWidth, origin
         pen === 'original' ? threshold : 192, colors, png, mode !== 'ink', limits.edges);
       blob = new Blob([xml], { type: 'image/svg+xml' });
     } else if (type === 'svg' && mode === 'ink') {
-      const paths = pen === 'original' ? contours : engine.traceInk(styled, 192, limits.edges);
+      const paths = engine.vectorContours(styled, 192, limits.edges);
       blob = new Blob([engine.makeSvg(shape, paths, [])], { type: 'image/svg+xml' });
     } else {
       const colorMode = mode === 'ink' && (type === 'psd' || type === 'clip') ? variant : mode;
@@ -91,7 +101,7 @@ self.onmessage = async ({ data: { file, separate, preview, originalWidth, origin
       const selected = colorMode === 'ink' ? [] : roles.map(role => ({ ...role, hex: role[colorMode] }));
       const colors = mode === 'ink' ? {} : Object.fromEntries(selected.filter(role => !role.hidden).map(role => [role.id, role.hex]));
       if (type === 'svg') {
-        const paths = pen === 'original' ? contours : engine.traceInk(styled, 192, limits.edges);
+        const paths = engine.vectorContours(styled, 192, limits.edges);
         const stack = engine.makeLayers(styled, layout, assignments, selected, limits.layerBytes);
         blob = new Blob([engine.makeSvg(shape, paths, stack, limits.edges)], { type: 'image/svg+xml' });
       } else if (type === 'clip') {
@@ -99,7 +109,7 @@ self.onmessage = async ({ data: { file, separate, preview, originalWidth, origin
         const source = await raster.readPngSource(file, width, height);
         blob = await engine.clipPayload({ ...image, ...source }, base, mode === 'ink');
       } else if (type === 'vector-psd') {
-        const paths = pen === 'original' ? contours : engine.traceInk(styled, 192, limits.edges);
+        const paths = engine.vectorContours(styled, 192, limits.edges);
         const base = engine.makeLayers(styled, layout, assignments, selected, limits.layerBytes - image.rgba.byteLength);
         const source = await raster.readPngSource(file, width, height);
         const rendered = engine.paint(styled, layout, assignments, colors);

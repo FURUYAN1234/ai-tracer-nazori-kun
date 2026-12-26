@@ -255,7 +255,7 @@
     for(const s of [...stack].reverse()) {
       if(solo<0?s.hidden:s.id!==solo) continue;
       for(let y=0;y<s.height;y++) for(let x=0;x<s.width;x++) {
-        const p=4*(y*s.width+x),q=4*((s.top+y)*width+s.left+x),a=s.pixels[p+3]/255;
+        const p=4*(y*s.width+x),q=4*((s.top+y)*width+s.left+x),a=s.pixels[p+3]/255*((s.opacity ?? 255)/255);
         if(!a) continue;
         for(let c=0;c<3;c++) data[q+c]=s.pixels[p+c]*a+data[q+c]*(1-a);
       }
@@ -300,11 +300,11 @@
     const source={name:'Original',label:'元絵',left:0,top:0,width:image.width,height:image.height,
       hidden:true,pixels:image.sourceRgba??image.rgba};
     const top={...layers[0]};
-    if(vector) top.penContours=engine.traceInk(pen,192,1500000);
+    if(vector) top.penContours=engine.vectorContours(pen,192,1500000);
     return writer(image,[top,...layers.slice(1,-1),source,layers.at(-1)],flat,0);
   }
 
-  async function svg(engine,svgTools,image,result,toPng,variable) {
+  async function svg(engine,svgTools,image,result,toPng,variable, fitted) {
     const {width,height}=image,{layers,pen}=result;
     const groups=[];
     const embed=async s=>{
@@ -322,6 +322,7 @@
       const bytes=new Uint8Array(s.width*s.height).fill(255);
       for(let p=0;p<s.pixels.length;p+=4) {
         if(!s.pixels[p+3]) continue;
+        if(s.pixels[p+3]!==255) {uniform=false;break;}
         const rgb=s.pixels[p]*65536+s.pixels[p+1]*256+s.pixels[p+2];
         if(first<0) first=rgb;
         if(first!==rgb) {uniform=false;break;}
@@ -335,8 +336,8 @@
       } else body=await embed(s);
       groups.push(group('plane-'+s.id,s.label,body,s.hidden));
     }
-    const lines=variable?svgTools.makeLinePaths(engine,pen,192,1500000):
-      {definitions:'',paths:'<path fill-rule="evenodd" d="'+engine.contourPathData(engine.traceInk(pen,192,1500000))+'"/>'};
+    const lines=fitted ?? (variable?svgTools.makeLinePaths(engine,pen,192,1500000):
+      {definitions:'',paths:'<path fill-rule="evenodd" d="'+engine.contourPathData(engine.vectorContours(pen,192,1500000))+'"/>'});
     groups.push(group('lines',names[1],lines.paths));
     return '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'"><defs>'+lines.definitions+'</defs>'+groups.join('')+'</svg>';
   }
