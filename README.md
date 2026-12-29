@@ -623,3 +623,10 @@ Fine-line recovery and brush fitting in Windows CLIP export, with original-size 
 ### v0.3.0 (2026-12-02)
 
 - **[PSD export / PSD保存]** Added a Photoshop shape for the pen outline, separate raster fills for the selected palette, and a hidden original. Existing save options and painting presets remain available. / ペン線の輪郭をPhotoshopのシェイプ、選んだ配色の塗りを色別ラスター、元絵を非表示レイヤーとして収録するPSDを追加しました。従来の保存形式と塗り直し用のプリセットも使えます。
+
+
+### FURU Terminal Tidy / Windowsの補助窓を整理
+
+Keep quiet helper consoles in the notification area while jobs continue. / 実行中の処理を止めずに、静かな補助窓を通知領域に収納できます。
+
+[GitHub](https://github.com/FURUYAN1234/furu-terminal-tidy) · [Guide and experiment / 使い方と実験](https://note.com/happy_duck780/n/n77bd4ec04e70)
