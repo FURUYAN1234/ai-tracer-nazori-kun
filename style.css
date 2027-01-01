@@ -228,9 +228,22 @@ footer { border-top: 1px solid var(--line); color: var(--muted); padding: 12px c
   #trace-monitor[data-live] #trace-monitor-state { animation: none; }
 }
 
-#separate-controls { margin: 12px 0 16px; padding: 12px; background: var(--sheet); border: 1px solid var(--line); border-radius: 9px; }
+#separate-controls, #organize-controls { margin: 12px 0 16px; padding: 12px; background: var(--sheet); border: 1px solid var(--line); border-radius: 9px; }
 .split-toggle { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .split-toggle input { width: 17px; height: 17px; margin: 0; }
-#split-plane { width: 100%; min-width: 0; margin: 6px 0; }
-#split-detail { margin-top: 10px; }
-#split-stats, #split-note { overflow-wrap: anywhere; margin-bottom: 0; }
+#split-plane, #export-organize { width: 100%; min-width: 0; margin: 6px 0; }
+#organize-label { display: block; font-size: 12px; font-weight: 700; }
+#split-detail, #panel-controls { margin-top: 10px; }
+#split-stats, #split-note, #organize-note, #panel-hint, #panel-status { overflow-wrap: anywhere; margin-bottom: 0; }
+#panel-status[data-error='true'] { color: #8b2437; font-weight: 650; }
+.panel-list { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 5px; max-height: 180px; overflow: auto; }
+.panel-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); font-size: 12px; }
+.panel-row small { display: block; color: var(--muted); font-size: 10px; font-family: 'Cascadia Mono', monospace; }
+.panel-row-actions { display: flex; gap: 3px; }
+.panel-row-actions button { padding: .2em .48em; font-size: 11px; line-height: 1.3; }
+.panel-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.panel-actions button { padding: .35em .75em; font-size: 12px; }
+.export-canvas-wrap { position: relative; margin: 0 auto; width: fit-content; max-width: 100%; }
+#export-image .export-canvas-wrap canvas { display: block; width: auto; height: auto; max-width: 100%; max-height: min(64vh, 640px); object-fit: fill; }
+.panel-overlay { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; user-select: none; }
+@media (max-width: 740px) { #export-image .export-canvas-wrap canvas { max-height: 51vh; } }

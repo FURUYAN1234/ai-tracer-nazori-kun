@@ -1,12 +1,12 @@
 'use strict';
-const dependencies = ['contour-fit.js', 'engine.js', 'separation.js', 'layered-svg.js', 'psd.js', 'raster-source.js', 'vector-ink.js'];
+const dependencies = ['contour-fit.js', 'engine.js', 'layer-organize.js', 'separation.js', 'layered-svg.js', 'psd.js', 'raster-source.js', 'vector-ink.js'];
 importScripts(...dependencies.map(file => file + self.location.search));
 
 const engine = self.KomaEngine;
 const raster = self.NazoriRaster;
 const limits = { edges: 1_500_000, regions: 150_000, layerBytes: 240 * 1024 * 1024 };
 
-self.onmessage = async ({ data: { file, precision, separate, preview, originalWidth, originalHeight, panel, roles, threshold, pen, strength, mode, type, variant } }) => {
+self.onmessage = async ({ data: { file, precision, separate, preview, originalWidth, originalHeight, panel, roles, threshold, pen, strength, mode, type, variant, organization } }) => {
   try {
     const { width, height } = preview || await raster.inspectFile(file);
     if (!raster.canExportOriginal(width, height)) throw new Error('元寸保存は1,600万画素以下です。');
@@ -21,6 +21,7 @@ self.onmessage = async ({ data: { file, precision, separate, preview, originalWi
     } finally {
       bitmap.close();
     }
+    const org = organization && organization.mode !== 'legacy' ? organization : null;
     if (separate) {
       const S = self.NazoriSeparation;
       const image = engine.inspectRaster(ctx.getImageData(0,0,width,height).data,width,height);
@@ -33,10 +34,10 @@ self.onmessage = async ({ data: { file, precision, separate, preview, originalWi
       if (source?.sourceRgba) image.sourceRgba = source.sourceRgba;
       let blob;
       if (precision && ['svg','layered-svg','vector-psd'].includes(type)) {
-        blob = await self.NazoriVector.exportInk(image, result.layers, type, true, true, source);
-      } else if (type === 'clip') blob=await engine.clipPayload(image,result.layers);
+        blob = await self.NazoriVector.exportInk(image, result.layers, type, true, true, source, null, org);
+      } else if (type === 'clip') blob=await engine.clipPayload(image,result.layers,false,org);
       else if (type === 'psd'||type === 'vector-psd') {
-        blob=new Blob(S.psd(engine,self.KomaPSD,image,result,type==='vector-psd'),{type:'image/vnd.adobe.photoshop'});
+        blob=new Blob(S.psd(engine,self.KomaPSD,image,result,type==='vector-psd',org),{type:'image/vnd.adobe.photoshop'});
       } else if(type==='svg'||type==='layered-svg') {
         const toPng=async (w,h,pixels)=>{
           if (source?.sourcePng && pixels===image.sourceRgba) return self.NazoriSvg.pngBlobDataUrl(source.sourcePng);
@@ -44,7 +45,7 @@ self.onmessage = async ({ data: { file, precision, separate, preview, originalWi
           layer.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(pixels),w,h),0,0);
           return self.NazoriSvg.pngBlobDataUrl(await layer.convertToBlob());
         };
-        blob=new Blob([await S.svg(engine,self.NazoriSvg,image,result,toPng,type==='layered-svg')],{type:'image/svg+xml'});
+        blob=new Blob([await S.svg(engine,self.NazoriSvg,image,result,toPng,type==='layered-svg',null,org)],{type:'image/svg+xml'});
       } else throw new Error('Unsupported layer format');
       self.postMessage({blob,stats:result.stats});
       return;
@@ -68,7 +69,7 @@ self.onmessage = async ({ data: { file, precision, separate, preview, originalWi
       const base = engine.makeLayers(styled, layout, assignments, selected, limits.layerBytes - image.rgba.byteLength);
       const source = preview || await raster.readPngSource(file,width,height,type === 'layered-svg');
       if (source?.sourceRgba) image.sourceRgba = source.sourceRgba;
-      blob = await self.NazoriVector.exportInk(image, base, type, false, mode !== 'ink', source);
+      blob = await self.NazoriVector.exportInk(image, base, type, false, mode !== 'ink', source, null, org);
     } else if (type === 'json') {
       const inkContours = pen === 'original' ? contours : engine.traceInk(styled, 192, limits.edges);
       const data = { format: 'nazori-coordinates/1', units: 'px', origin: 'top-left', ...shape, pen, strength,
@@ -87,7 +88,7 @@ self.onmessage = async ({ data: { file, precision, separate, preview, originalWi
       }
       const png = await self.NazoriSvg.pngBlobDataUrl(await surface.convertToBlob({ type: 'image/png' }));
       const xml = self.NazoriSvg.makeLayeredSvg(engine, pen === 'original' ? image : styled,
-        pen === 'original' ? threshold : 192, colors, png, mode !== 'ink', limits.edges);
+        pen === 'original' ? threshold : 192, colors, png, mode !== 'ink', limits.edges, null, org);
       blob = new Blob([xml], { type: 'image/svg+xml' });
     } else if (type === 'svg' && mode === 'ink') {
       const paths = engine.vectorContours(styled, 192, limits.edges);
@@ -107,17 +108,17 @@ self.onmessage = async ({ data: { file, precision, separate, preview, originalWi
       } else if (type === 'clip') {
         const base = engine.makeLayers(styled, layout, assignments, selected, limits.layerBytes - image.rgba.byteLength);
         const source = await raster.readPngSource(file, width, height);
-        blob = await engine.clipPayload({ ...image, ...source }, base, mode === 'ink');
+        blob = await engine.clipPayload({ ...image, ...source }, base, mode === 'ink', org);
       } else if (type === 'vector-psd') {
         const paths = engine.vectorContours(styled, 192, limits.edges);
         const base = engine.makeLayers(styled, layout, assignments, selected, limits.layerBytes - image.rgba.byteLength);
         const source = await raster.readPngSource(file, width, height);
         const rendered = engine.paint(styled, layout, assignments, colors);
-        const { stack, flat, activeLayer } = engine.makeVectorPsd({ ...image, ...source }, base, rendered, paths);
+        const { stack, flat, activeLayer } = engine.makeVectorPsd({ ...image, ...source }, base, rendered, paths, org, styled, 192, limits.edges);
         blob = new Blob(self.KomaPSD(shape, stack, flat, activeLayer), { type: 'image/vnd.adobe.photoshop' });
       } else if (type === 'psd') {
         const base = engine.makeLayers(styled, layout, assignments, selected, limits.layerBytes);
-        const stack = engine.rasterPsdLayers(base, mode === 'ink');
+        const stack = engine.rasterPsdLayers(base, mode === 'ink', org);
         const flat = engine.paint(styled, layout, assignments, colors);
         blob = new Blob(self.KomaPSD(shape, stack, flat), { type: 'image/vnd.adobe.photoshop' });
       } else {

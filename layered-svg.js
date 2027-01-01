@@ -185,7 +185,8 @@
     }
   }
 
-  function makeLinePaths(engine, inkImage, threshold, edgeLimit) {
+  function makeLinePaths(engine, inkImage, threshold, edgeLimit, options = {}) {
+    const { idPrefix = '', offsetX = 0, offsetY = 0 } = options;
     const { width, height, ink } = inkImage;
     const mask = Uint8Array.from(ink, shade => Number(shade < threshold));
     const remaining = ink.slice();
@@ -199,7 +200,7 @@
       const fit = pressureStroke(local, box.w, box.h, engine);
       if (!fit) return;
       for (const stroke of Array.isArray(fit)?fit:[fit]) {
-        const id = 'width-' + (definitions.length + 1);
+        const id = idPrefix + 'width-' + (definitions.length + 1);
         const offsets = stroke.samples.map((point, index, samples) => {
           const position = Math.max(.01, Math.min(index, samples.length - 1.01));
           return decimal(position) + ',' + decimal(point.r);
@@ -207,7 +208,7 @@
         definitions.push('<inkscape:path-effect id="' + id + '" effect="powerstroke" is_visible="true" lpeversion="1" offset_points="'
           + offsets + '" sort_points="true" interpolator_type="CentripetalCatmullRom" interpolator_beta="0.5"'
           + ' start_linecap_type="round" end_linecap_type="round" linejoin_type="bevel" miter_limit="4"/>');
-        strokes.push('<path id="stroke-' + (definitions.length) + '" transform="translate(' + box.x + ' ' + box.y + ')" inkscape:original-d="' + stroke.center
+        strokes.push('<path id="' + idPrefix + 'stroke-' + (definitions.length) + '" transform="translate(' + (box.x + offsetX) + ' ' + (box.y + offsetY) + ')" inkscape:original-d="' + stroke.center
           + '" inkscape:path-effect="#' + id + '" d="' + stroke.outline + '"/>');
       }
       for (const p of pixels) {
@@ -221,23 +222,112 @@
     // Keep junctions, filled shapes and counters at their traced silhouette.
     const contours = engine.vectorContours({ width, height, ink: remaining }, threshold, edgeLimit - edgeCount);
     const outlines = engine.contourPathData(contours);
-    if (outlines) strokes.push('<path id="ink-outlines" fill-rule="nonzero" d="' + outlines + '"/>');
+    const outlineTransform = offsetX || offsetY ? ' transform="translate(' + offsetX + ' ' + offsetY + ')"' : '';
+    if (outlines) strokes.push('<path id="' + idPrefix + 'ink-outlines" fill-rule="nonzero"' + outlineTransform + ' d="' + outlines + '"/>');
     return { definitions: definitions.join(''), paths: strokes.join('') };
   }
 
-  function makeLayeredSvg(engine, inkImage, threshold, layers, sourcePng, includeFills, edgeLimit = Infinity, fitted) {
+  function makeLayeredSvg(engine, inkImage, threshold, layers, sourcePng, includeFills, edgeLimit = Infinity, fitted, organization = null) {
     const { width, height } = inkImage;
     if (typeof sourcePng !== 'string' || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(sourcePng))
       throw new Error('元絵をPNGとして読み込めませんでした。');
-    const { definitions, paths } = fitted ?? makeLinePaths(engine, inkImage, threshold, edgeLimit);
+    const org = organization && organization.mode !== 'legacy'
+      ? (typeof module !== 'undefined' && module.exports ? require('./layer-organize.js') : root.NazoriOrganize)
+      : null;
+    const normalized = org ? org.normalizeOrganization(organization, width, height) : null;
     const raster = '<g id="source" inkscape:groupmode="layer" inkscape:label="元絵（ラスター）" style="display:none">'
       + '<image width="' + width + '" height="' + height + '" xlink:href="' + sourcePng + '"/></g>';
-    const fills = includeFills ? '<g id="fills" inkscape:groupmode="layer" inkscape:label="塗り（ベクター）" fill-rule="nonzero">'
-      + engine.svgColorPaths(layers, edgeLimit, true) + '</g>' : '';
-    const lines = '<g id="lines" inkscape:groupmode="layer" inkscape:label="線（ベクター）" fill="#000">' + paths + '</g>';
+    if (!normalized) {
+      const { definitions, paths } = fitted ?? makeLinePaths(engine, inkImage, threshold, edgeLimit);
+      const fills = includeFills ? '<g id="fills" inkscape:groupmode="layer" inkscape:label="塗り（ベクター）" fill-rule="nonzero">'
+        + engine.svgColorPaths(layers, edgeLimit, true) + '</g>' : '';
+      const lines = '<g id="lines" inkscape:groupmode="layer" inkscape:label="線（ベクター）" fill="#000">' + paths + '</g>';
+      return '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"'
+        + ' xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="' + width + '" height="' + height
+        + '" viewBox="0 0 ' + width + ' ' + height + '"><defs>' + definitions + '</defs>' + raster + fills + lines + '</svg>';
+    }
+    if (normalized.mode === 'materials') {
+      const { definitions, paths } = fitted ?? makeLinePaths(engine, inkImage, threshold, edgeLimit);
+      const fillBody = includeFills ? engine.svgColorPaths(layers, edgeLimit, true) : '';
+      const fills = fillBody ? org.svgLayer('mat-fills', '塗り（色別）', fillBody, { attrs: 'fill-rule="nonzero"' }) : '';
+      const lines = org.svgLayer('mat-lines', '線画',
+        org.svgLayer('lines', '線（ベクター）', paths), { attrs: 'fill="#000"' });
+      return '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"'
+        + ' xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="' + width + '" height="' + height
+        + '" viewBox="0 0 ' + width + ' ' + height + '"><defs>' + definitions + '</defs>' + raster + fills + lines + '</svg>';
+    }
+    // Panels + material folders mode.
+    const panelMap = org.buildPanelMap(normalized.panels, width, height);
+    const colorsByPanel = new Map();
+    if (includeFills) {
+      for (const layer of layers.filter(item => item.hex)) {
+        for (const [id, piece] of org.splitRasterLayer(panelMap, layer)) {
+          if (!colorsByPanel.has(id)) colorsByPanel.set(id, []);
+          colorsByPanel.get(id).push(piece);
+        }
+      }
+    }
+    const penLayer = layers.find(item => item.name === 'Pen');
+    const penByPanel = penLayer ? org.splitRasterLayer(panelMap, penLayer) : new Map();
+    const linesByPanel = new Map();
+    const definitions = [];
+    if (fitted instanceof Map) {
+      for (const [id, part] of fitted) {
+        if (part.definitions) definitions.push(part.definitions);
+        if (part.paths) linesByPanel.set(id, part.paths);
+      }
+    } else {
+      const inkPieces = org.splitInkMask(panelMap, inkImage, threshold);
+      for (const [id, subInk] of inkPieces) {
+        const part = makeLinePaths(engine, subInk, threshold, edgeLimit, {
+          idPrefix: 'p' + id + '-', offsetX: subInk.left, offsetY: subInk.top,
+        });
+        if (part.definitions) definitions.push(part.definitions);
+        if (part.paths) linesByPanel.set(id, part.paths);
+      }
+    }
+    // SVG paints later groups on top: render panels NN..01 first, then ページ共通 (0) on top.
+    const hasCommon = (colorsByPanel.get(0)?.length || 0) > 0 || Boolean(linesByPanel.get(0));
+    const order = [...panelMap.panelIds.slice().reverse(), ...(hasCommon ? [0] : [])];
+    const groups = [raster];
+    for (const id of order) {
+      const children = [];
+      const pColors = colorsByPanel.get(id) || [];
+      if (pColors.length) {
+        const left = Math.min(...pColors.map(l => l.left));
+        const top = Math.min(...pColors.map(l => l.top));
+        const right = Math.max(...pColors.map(l => l.left + l.width));
+        const bottom = Math.max(...pColors.map(l => l.top + l.height));
+        const localW = right - left, localH = bottom - top;
+        const shiftedColors = pColors.map(l => ({ ...l, left: l.left - left, top: l.top - top }));
+        const pPen = penByPanel.get(id);
+        let localPen = null;
+        if (pPen) {
+          const penPixels = new Uint8ClampedArray(localW * localH * 4);
+          const x0 = Math.max(left, pPen.left), y0 = Math.max(top, pPen.top);
+          const x1 = Math.min(right, pPen.left + pPen.width), y1 = Math.min(bottom, pPen.top + pPen.height);
+          for (let y = y0; y < y1; y++) {
+            for (let x = x0; x < x1; x++) {
+              const src = ((y - pPen.top) * pPen.width + (x - pPen.left)) * 4 + 3;
+              penPixels[((y - top) * localW + (x - left)) * 4 + 3] = pPen.pixels[src];
+            }
+          }
+          localPen = { name: 'Pen', left: 0, top: 0, width: localW, height: localH, pixels: penPixels };
+        }
+        const fillInput = localPen ? [localPen, ...shiftedColors] : shiftedColors;
+        const fillBody = engine.svgColorPaths(fillInput, edgeLimit, true, { idPrefix: 'p' + id + '-', offsetX: left, offsetY: top });
+        if (fillBody) children.push(org.svgLayer('panel-' + id + '-fills', '塗り（色別）', fillBody, { attrs: 'fill-rule="nonzero"' }));
+      }
+      const lineBody = linesByPanel.get(id) || '';
+      if (lineBody || (id > 0 && !children.length)) {
+        children.push(org.svgLayer('panel-' + id + '-lines', '線画',
+          org.svgLayer('panel-' + id + '-vector', '線（ベクター）', lineBody), { attrs: 'fill="#000"' }));
+      }
+      groups.push(org.svgLayer('panel-' + id, org.panelName(id), children.join('')));
+    }
     return '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"'
       + ' xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="' + width + '" height="' + height
-      + '" viewBox="0 0 ' + width + ' ' + height + '"><defs>' + definitions + '</defs>' + raster + fills + lines + '</svg>';
+      + '" viewBox="0 0 ' + width + ' ' + height + '"><defs>' + definitions.join('') + '</defs>' + groups.join('') + '</svg>';
   }
 
   async function pngBlobDataUrl(blob) {

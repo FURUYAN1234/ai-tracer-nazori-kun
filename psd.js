@@ -68,7 +68,7 @@
     return bytes;
   }
 
-  function encode({ width, height }, stack, flat, activeLayer) {
+  function encode({ width: docWidth, height: docHeight }, stack, flat, activeLayer) {
     const chunks = [];
     function fields(...values) {
       const bytes = new Uint8Array(values.reduce((sum, [, size]) => sum + size, 0));
@@ -95,7 +95,8 @@
         [label.length, 4], ...label.split('').map(character => [character.charCodeAt(0), 2]));
       const blocks = [unicodeBlock];
       if (layer.penContours) {
-        const mask = nativeMask(layer.penContours, width, height);
+        // Photoshop vector mask coordinates are always normalized to document canvas bounds.
+        const mask = nativeMask(layer.penContours, docWidth, docHeight);
         blocks.push(fields(['8BIMvmsk', 8], [mask.length, 4]), mask);
         // Solid black fill descriptor, independent of the compatibility pixel preview.
         const color = fields([16, 4], [0, 4], [0, 4], ['null', 4], [1, 4],
@@ -185,7 +186,7 @@
       resources.push(fields(['8BIM', 4], [1069, 2], [0, 2], [6, 4], [1, 2], [target + 1, 4]));
     }
     chunks.push(fields(['8BPS', 4], [1, 2], [0, 2], [0, 4], [3, 2],
-      [height, 4], [width, 4], [8, 2], [3, 2], [0, 4],
+      [docHeight, 4], [docWidth, 4], [8, 2], [3, 2], [0, 4],
       [resources.reduce((length, resource) => length + resource.byteLength, 0), 4]), ...resources);
     chunks.push(u32(padded + 8), u32(padded), ...layers, u32(0),
       u16(0), plane(flat, 0), plane(flat, 1), plane(flat, 2));

@@ -513,16 +513,60 @@
     ] : [];
   }
 
-  function rasterPsdLayers(base, hideColors) {
-    return [base[0], ...colorFillFolder(base, hideColors), base.at(-1)];
+  function getOrganizer() {
+    return typeof module !== 'undefined' && module.exports ? require('./layer-organize.js') : root.NazoriOrganize;
   }
 
-  function makeVectorPsd(image, base, flat, contours) {
+  function rasterPsdLayers(base, hideColors, organization = null) {
+    const org = organization && organization.mode !== 'legacy' ? getOrganizer() : null;
+    if (!org) return [base[0], ...colorFillFolder(base, hideColors), base.at(-1)];
+    const organized = org.organizePsd({
+      image: base[0], penLayers: [base[0]], otherLayers: base.slice(1, -1),
+      originalLayer: null, paperLayer: base.at(-1), separate: false, hideColors, organization,
+    });
+    return organized ? organized.stack : [base[0], ...colorFillFolder(base, hideColors), base.at(-1)];
+  }
+
+  function makeVectorPsd(image, base, flat, contours, organization = null, penSource = null, threshold = 192, edgeLimit = Infinity) {
     const { width, height } = image;
     const pen = { ...base[0], label: '線（ベクター）', penContours: contours };
     const original = { name: 'Original', label: '元絵', top: 0, left: 0, width, height, hidden: true,
       pixels: image.sourceRgba ?? image.rgba };
-    return { stack: [pen, ...colorFillFolder(base), original, base.at(-1)], flat, activeLayer: 0 };
+    const org = organization && organization.mode !== 'legacy' ? getOrganizer() : null;
+    if (!org) return { stack: [pen, ...colorFillFolder(base), original, base.at(-1)], flat, activeLayer: 0 };
+    const normalized = org.normalizeOrganization(organization, width, height);
+    if (!normalized) return { stack: [pen, ...colorFillFolder(base), original, base.at(-1)], flat, activeLayer: 0 };
+    if (normalized.mode === 'materials') {
+      const organized = org.organizePsd({
+        image, penLayers: [pen], otherLayers: base.slice(1, -1),
+        originalLayer: original, paperLayer: base.at(-1), separate: false, hideColors: false, organization: normalized,
+      });
+      return { stack: organized.stack, flat, activeLayer: organized.activeLayer };
+    }
+    const panelMap = org.buildPanelMap(normalized.panels, width, height);
+    const inkImage = penSource ?? { width, height, ink: Uint8Array.from({ length: width * height }, (_, i) => 255 - base[0].pixels[4 * i + 3]) };
+    const inkPieces = org.splitInkMask(panelMap, inkImage, threshold);
+    const rasterPieces = org.splitRasterLayer(panelMap, base[0]);
+    const penByPanel = org.rasterInkFallbacks(rasterPieces);
+    let remaining = edgeLimit;
+    for (const [id, subInk] of inkPieces) {
+      const localContours = vectorContours(subInk, threshold, remaining);
+      if (!localContours.length) continue;
+      remaining -= localContours.reduce((sum, ring) => sum + ring.length, 0);
+      const docContours = org.offsetContours(localContours, subInk.left, subInk.top);
+      const raster = rasterPieces.get(id);
+      const pixels = raster?.pixels ?? Uint8ClampedArray.from({ length: subInk.width * subInk.height * 4 },
+        (_, idx) => idx % 4 === 3 ? 255 - subInk.ink[idx >> 2] : 0);
+      const bounds = raster ? { left: raster.left, top: raster.top, width: raster.width, height: raster.height }
+        : { left: subInk.left, top: subInk.top, width: subInk.width, height: subInk.height };
+      penByPanel.set(id, [{ ...base[0], label: '線（ベクター）', ...bounds, pixels, penContours: docContours }]);
+    }
+    const organized = org.organizePsd({
+      image, penLayers: [], otherLayers: base.slice(1, -1),
+      originalLayer: original, paperLayer: base.at(-1), separate: false, hideColors: false,
+      organization: normalized, penByPanel,
+    });
+    return { stack: organized.stack, flat, activeLayer: organized.activeLayer };
   }
 
   function contourPathData(shapes) {
@@ -530,7 +574,8 @@
     return shapes.map(({points, edgeCrossing, path}) => path ?? fitter.fitContour(points, edgeCrossing)).join('');
   }
 
-  function svgColorPaths(layers, edgeLimit, namedLayers = false) {
+  function svgColorPaths(layers, edgeLimit, namedLayers = false, options = {}) {
+    const { idPrefix = '', offsetX = 0, offsetY = 0 } = options;
     const colors=layers.filter(layer=>layer.hex);
     if(!colors.length)return '';
     const pen=layers.find(layer=>layer.name==='Pen');
@@ -596,7 +641,7 @@
         .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '\uFFFD')
         .replace(/[&<>"']/g, character =>
           ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[character]) + '"' : '';
-      return '<path id="color-'+id+'"'+label+' fill="'+layer.hex+'" d="'+contourPathData(boundaries)+'" transform="translate('+left+' '+top+')"'+visibility+'/>';
+      return '<path id="'+idPrefix+'color-'+id+'"'+label+' fill="'+layer.hex+'" d="'+contourPathData(boundaries)+'" transform="translate('+(left+offsetX)+' '+(top+offsetY)+')"'+visibility+'/>';
     }).join('');
   }
 
@@ -607,7 +652,7 @@
       + '</g><path id="pen" fill="black" fill-rule="nonzero" d="' + contourPathData(contours) + '"/></svg>';
   }
 
-  async function clipPayload(image, layers, hideColors = false) {
+  async function clipPayload(image, layers, hideColors = false, organization = null) {
     const { width, height } = image;
     const source = { label: '元絵', left: 0, top: 0, width, height, hidden: true,
       pixels: image.sourceRgba ?? image.rgba };
@@ -616,13 +661,19 @@
         stack.reduce((total, layer) => total + layer.pixels.byteLength, 0) > 256 * 1024 * 1024) {
       throw new Error('CLIP保存の容量上限です。プレビュー寸法を選んでください。 / Use Preview size for CLIP export.');
     }
+    const org = organization && organization.mode !== 'legacy' ? getOrganizer() : null;
+    const normalizedOrg = org ? org.normalizeOrganization(organization, width, height) : null;
+    if (normalizedOrg) org.checkClipBudget(stack, width, height, normalizedOrg);
     const metadata = stack.map(({ label, left, top, width: w, height: h, hidden }, index) => {
       const kind = index === 0 ? 'ink' : index === stack.length - 2 ? 'source' : index === stack.length - 1 ? 'paper' : 'fill';
       const separation = Number.isInteger(stack[index].id) ? stack[index].name : undefined;
       return { kind, separation, name: Array.from(label.replace(/[\x00-\x1f\ud800-\udfff]/gu, ' ')).slice(0, 120).join(''),
         left, top, width: w, height: h, hidden: !!hidden || kind === 'fill' && hideColors };
     });
-    const bytes = new TextEncoder().encode(JSON.stringify({ width, height, layers: metadata }));
+    const descriptor = normalizedOrg
+      ? { width, height, layers: metadata, organization: normalizedOrg }
+      : { width, height, layers: metadata };
+    const bytes = new TextEncoder().encode(JSON.stringify(descriptor));
     if (bytes.length > 96000) throw new Error('レイヤー名を短くしてください。 / Shorten layer names.');
     const header = new Uint8Array(4);
     new DataView(header.buffer).setUint32(0, bytes.length, true);

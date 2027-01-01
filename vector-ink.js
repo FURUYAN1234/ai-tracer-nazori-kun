@@ -8,20 +8,30 @@
   const S = node ? require('./separation.js') : root.NazoriSeparation;
   const svg = node ? require('./layered-svg.js') : root.NazoriSvg;
   const encode = node ? require('./psd.js') : root.KomaPSD;
+  const org = node ? require('./layer-organize.js') : root.NazoriOrganize;
   const edgeLimit = 1500000;
   const fmt = n => String(Math.round(n * 1000) / 1000);
 
   async function fit(image, layers, convert) {
     const payload = await E.clipPayload(image, layers);
-    const response = convert ? await convert(payload) : await fetch('/vector-ink', {
-      method: 'POST', body: payload, signal: AbortSignal.timeout(135000),
-    });
+    let response;
+    try {
+      response = convert ? await convert(payload) : await fetch('/vector-ink', {
+        method: 'POST', body: payload, signal: AbortSignal.timeout(135000),
+      });
+    } catch (error) {
+      if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+        throw new Error('線の解析が時間内に終わりませんでした。プレビュー寸法でお試しください。 / Stroke fitting timed out. Try Preview size.');
+      }
+      throw error;
+    }
     if (!response.ok) {
       const errors = {
         413: '容量上限です。プレビュー寸法を選んでください。 / Use Preview size.',
         422: '線が複雑すぎます。 / Ink too complex. Try Preview size.',
         429: '別の線を解析中です。 / Another export is in progress.',
         503: '起動バッチから再起動してください。 / Reopen start_nazori.bat.',
+        504: '線の解析が時間内に終わりませんでした。プレビュー寸法でお試しください。 / Stroke fitting timed out. Try Preview size.',
       };
       throw new Error(errors[response.status] || '線の解析に失敗しました。 / Stroke fitting failed.');
     }
@@ -81,9 +91,9 @@
     return {rings,groups,residual};
   }
 
-  function svgInk({rings,groups},variable) {
+  function svgInk({rings,groups},variable,idPrefix='') {
     const definitions=[], paths=[];
-    if (rings.length) paths.push('<path id="ink-outlines" fill-rule="nonzero" d="'+E.contourPathData(rings)+'"/>');
+    if (rings.length) paths.push('<path id="'+idPrefix+'ink-outlines" fill-rule="nonzero" d="'+E.contourPathData(rings)+'"/>');
     let id=0;
     for (const [level,lines] of groups) for (const {points,path} of lines) {
       id++;
@@ -91,27 +101,27 @@
       if (variable) {
         const {center}=fitter.fitStroke(points,true);
         const offsets=points.map((p,i)=>fmt(Math.max(.01,Math.min(i,points.length-1.01)))+','+fmt(p.r)).join(' | ');
-        definitions.push('<inkscape:path-effect id="width-'+id+'" effect="powerstroke" is_visible="true" lpeversion="1" offset_points="'
+        definitions.push('<inkscape:path-effect id="'+idPrefix+'width-'+id+'" effect="powerstroke" is_visible="true" lpeversion="1" offset_points="'
           +offsets+'" sort_points="true" interpolator_type="CentripetalCatmullRom" interpolator_beta="0.5"'
           +' start_linecap_type="round" end_linecap_type="round" linejoin_type="bevel" miter_limit="4"/>');
-        effect=' inkscape:original-d="'+center+'" inkscape:path-effect="#width-'+id+'"';
+        effect=' inkscape:original-d="'+center+'" inkscape:path-effect="#'+idPrefix+'width-'+id+'"';
       }
-      paths.push('<path id="stroke-'+id+'" fill-opacity="'+level/4+'"'+effect+' d="'+path+'"/>');
+      paths.push('<path id="'+idPrefix+'stroke-'+id+'" fill-opacity="'+level/4+'"'+effect+' d="'+path+'"/>');
     }
     return {definitions:definitions.join(''), paths:paths.join('')};
   }
 
   // Node has no canvas. Rasterize the compatibility preview from the same
   // variable-width samples; Photoshop edits the native mask in either case.
-  function paintStroke(pixels,width,height,points) {
+  function paintStroke(pixels,width,height,points,offsetX=0,offsetY=0) {
     for (let j=1;j<points.length;j++) {
       const a=points[j-1], b=points[j], dx=b.x-a.x, dy=b.y-a.y;
       const den=dx*dx+dy*dy || 1, r=Math.max(a.r,b.r)+.5;
-      const right=Math.min(width,Math.ceil(Math.max(a.x,b.x)+r));
-      const bottom=Math.min(height,Math.ceil(Math.max(a.y,b.y)+r));
-      for (let y=Math.max(0,Math.floor(Math.min(a.y,b.y)-r));y<bottom;y++) {
-        for (let x=Math.max(0,Math.floor(Math.min(a.x,b.x)-r));x<right;x++) {
-          const u=x+.5-a.x, v=y+.5-a.y, t=Math.min(1,Math.max(0,(u*dx+v*dy)/den));
+      const right=Math.min(width,Math.ceil(Math.max(a.x,b.x)+r-offsetX));
+      const bottom=Math.min(height,Math.ceil(Math.max(a.y,b.y)+r-offsetY));
+      for (let y=Math.max(0,Math.floor(Math.min(a.y,b.y)-r-offsetY));y<bottom;y++) {
+        for (let x=Math.max(0,Math.floor(Math.min(a.x,b.x)-r-offsetX));x<right;x++) {
+          const u=x+offsetX+.5-a.x, v=y+offsetY+.5-a.y, t=Math.min(1,Math.max(0,(u*dx+v*dy)/den));
           const coverage=a.r+t*(b.r-a.r)+.5-Math.hypot(u-t*dx,v-t*dy);
           const p=4*(y*width+x)+3;
           pixels[p]=Math.max(pixels[p],255*coverage);
@@ -120,53 +130,173 @@
     }
   }
 
-  function psd(image,layers,{groups,rings,residual},separate) {
-    const {width,height}=image;
-    const stack=E.makeVectorPsd(image,layers,null,[]).stack;
-    stack.shift();
-    if (separate) stack.splice(0, stack.length-2, ...layers.slice(1,-1));
-    const ctx=node ? null : new OffscreenCanvas(width,height).getContext('2d',{willReadFrequently:true});
-    function shape(contours,opacity,label) {
-      if (!contours.length) return;
-      let pixels;
-      if (node) {
-        pixels=new Uint8ClampedArray(width*height*4);
-        if (contours===rings) {
-          for (let i=0;i<residual.length;i++) pixels[4*i+3]=residual[i];
-        } else for (const {points} of contours) paintStroke(pixels,width,height,points);
-      } else {
-        ctx.clearRect(0,0,width,height);
-        if (contours===rings) ctx.fill(new Path2D(E.contourPathData(rings)));
-        else for (const {path} of contours) ctx.fill(new Path2D(path));
-        pixels=ctx.getImageData(0,0,width,height).data;
-      }
-      stack.unshift({...layers[0],label,pixels,opacity,penContours:contours});
+  function strokeBounds(lines,width,height) {
+    let x0=width, y0=height, x1=0, y1=0;
+    for (const {points} of lines) for (const {x,y,r} of points) {
+      const pad=r+1;
+      x0=Math.min(x0,Math.floor(x-pad)); y0=Math.min(y0,Math.floor(y-pad));
+      x1=Math.max(x1,Math.ceil(x+pad)); y1=Math.max(y1,Math.ceil(y+pad));
     }
-    shape(rings,255,'残りの輪郭（ベクター）');
-    for (const [level,lines] of [...groups].sort(([a],[b])=>a-b))
-      shape(lines,Math.round(level*255/4),'線（ベクター） '+level*25+'%');
-    const flat=S.render(width,height,stack);
-    return new Blob(encode(image,stack,flat,0),{type:'image/vnd.adobe.photoshop'});
+    x0=Math.max(0,x0); y0=Math.max(0,y0); x1=Math.min(width,x1); y1=Math.min(height,y1);
+    return x1>x0 && y1>y0 ? {left:x0,top:y0,width:x1-x0,height:y1-y0} : {left:0,top:0,width:0,height:0};
   }
 
-  async function exportInk(image,layers,type,separate,includeFills,source,prepared) {
-    const geometryData=prepared ?? geometry(image,await fit(image,layers));
-    if (type==='vector-psd') return psd(image,layers,geometryData,separate);
-    const variable=type==='layered-svg';
-    const fitted=svgInk(geometryData,variable);
+  function splitGeometryByPanels(image,{groups,residual},panelMap) {
     const {width,height}=image;
+    const perPanel=new Map();
+    const ensure=id=>{
+      if (!perPanel.has(id)) perPanel.set(id,{rings:[],groups:new Map(),residualBox:null});
+      return perPanel.get(id);
+    };
+    for (const [level,lines] of groups) {
+      for (const line of lines) {
+        const owner=org.strokeOwner(panelMap,line.points);
+        const bucket=ensure(owner).groups;
+        if (!bucket.has(level)) bucket.set(level,[]);
+        bucket.get(level).push(line);
+      }
+    }
+    const ink=Uint8Array.from(residual,a=>255-a);
+    const pieces=org.splitInkMask(panelMap,{width,height,ink},192);
+    let remaining=edgeLimit;
+    for (const [id,sub] of pieces) {
+      const localRings=E.vectorContours(sub,192,remaining);
+      remaining-=localRings.reduce((sum,ring)=>sum+ring.length,0);
+      if (!localRings.length) continue;
+      const entry=ensure(id);
+      entry.rings=org.offsetContours(localRings,sub.left,sub.top);
+      entry.residualBox=sub;
+    }
+    return perPanel;
+  }
+
+  function psd(image,layers,geometryData,separate,organization=null) {
+    const {width,height}=image;
+    const {groups,rings,residual}=geometryData;
+    const normalized=organization && organization.mode!=='legacy'
+      ? org.normalizeOrganization(organization,width,height) : null;
+    const ctx=node ? null : new OffscreenCanvas(width,height).getContext('2d',{willReadFrequently:true});
+    function renderShapeLayer(contours,opacity,label,bounds=null,residualBox=null) {
+      if (!contours.length) return null;
+      const left=bounds?.left ?? 0, top=bounds?.top ?? 0;
+      const w=bounds?.width ?? width, h=bounds?.height ?? height;
+      if (!w || !h) return null;
+      let pixels;
+      if (node) {
+        pixels=new Uint8ClampedArray(w*h*4);
+        if (residualBox) {
+          for (let i=0;i<residualBox.ink.length;i++) pixels[4*i+3]=255-residualBox.ink[i];
+        } else if (contours===rings) {
+          for (let i=0;i<residual.length;i++) pixels[4*i+3]=residual[i];
+        } else for (const {points} of contours) paintStroke(pixels,w,h,points,left,top);
+      } else {
+        const surface=bounds ? new OffscreenCanvas(w,h) : null;
+        const target=surface ? surface.getContext('2d',{willReadFrequently:true}) : ctx;
+        target.clearRect(0,0,w,h);
+        target.save();
+        if (left || top) target.translate(-left,-top);
+        if (residualBox || contours===rings) target.fill(new Path2D(E.contourPathData(contours)));
+        else for (const {path} of contours) target.fill(new Path2D(path));
+        target.restore();
+        pixels=target.getImageData(0,0,w,h).data;
+      }
+      return {...layers[0],label,left,top,width:w,height:h,pixels,opacity,penContours:contours};
+    }
+
+    if (!normalized) {
+      const stack=E.makeVectorPsd(image,layers,null,[]).stack;
+      stack.shift();
+      if (separate) stack.splice(0, stack.length-2, ...layers.slice(1,-1));
+      const shapeLayers=[];
+      const ringLayer=renderShapeLayer(rings,255,'残りの輪郭（ベクター）');
+      if (ringLayer) shapeLayers.push(ringLayer);
+      for (const [level,lines] of [...groups].sort(([a],[b])=>b-a)) {
+        const layer=renderShapeLayer(lines,Math.round(level*255/4),'線（ベクター） '+level*25+'%');
+        if (layer) shapeLayers.push(layer);
+      }
+      // Keep highest opacity strokes on top and residual outlines below them.
+      stack.unshift(...shapeLayers.slice(ringLayer?1:0),...(ringLayer?[ringLayer]:[]));
+      const flat=S.render(width,height,stack);
+      return new Blob(encode(image,stack,flat,0),{type:'image/vnd.adobe.photoshop'});
+    }
+
+    const original={name:'Original',label:'元絵',top:0,left:0,width,height,hidden:true,
+      pixels:image.sourceRgba ?? image.rgba};
+    const otherLayers=layers.slice(1,-1);
+    const paperLayer=layers.at(-1);
+
+    if (normalized.mode==='materials') {
+      const penLayers=[];
+      for (const [level,lines] of [...groups].sort(([a],[b])=>b-a)) {
+        const layer=renderShapeLayer(lines,Math.round(level*255/4),'線（ベクター） '+level*25+'%');
+        if (layer) penLayers.push(layer);
+      }
+      const ringLayer=renderShapeLayer(rings,255,'残りの輪郭（ベクター）');
+      if (ringLayer) penLayers.push(ringLayer);
+      const organized=org.organizePsd({
+        image,penLayers,otherLayers,originalLayer:original,paperLayer,separate,hideColors:false,organization:normalized,
+      });
+      const flat=S.render(width,height,organized.stack);
+      return new Blob(encode(image,organized.stack,flat,organized.activeLayer),{type:'image/vnd.adobe.photoshop'});
+    }
+
+    const panelMap=org.buildPanelMap(normalized.panels,width,height);
+    const split=splitGeometryByPanels(image,geometryData,panelMap);
+    const penByPanel=new Map();
+    for (const [id,data] of split) {
+      const panelShapes=[];
+      for (const [level,lines] of [...data.groups].sort(([a],[b])=>b-a)) {
+        const bounds=strokeBounds(lines,width,height);
+        const layer=renderShapeLayer(lines,Math.round(level*255/4),'線（ベクター） '+level*25+'%',bounds);
+        if (layer) panelShapes.push(layer);
+      }
+      if (data.rings.length && data.residualBox) {
+        const {left,top,width:rw,height:rh}=data.residualBox;
+        const layer=renderShapeLayer(data.rings,255,'残りの輪郭（ベクター）',{left,top,width:rw,height:rh},data.residualBox);
+        if (layer) panelShapes.push(layer);
+      }
+      if (panelShapes.length) penByPanel.set(id,panelShapes);
+    }
+    const organized=org.organizePsd({
+      image,penLayers:[],otherLayers,originalLayer:original,paperLayer,separate,hideColors:false,
+      organization:normalized,penByPanel,
+    });
+    const flat=S.render(width,height,organized.stack);
+    return new Blob(encode(image,organized.stack,flat,organized.activeLayer),{type:'image/vnd.adobe.photoshop'});
+  }
+
+  async function exportInk(image,layers,type,separate,includeFills,source,prepared,organization=null) {
+    const geometryData=prepared ?? geometry(image,await fit(image,layers));
+    if (type==='vector-psd') return psd(image,layers,geometryData,separate,organization);
+    const variable=type==='layered-svg';
+    const {width,height}=image;
+    const normalized=organization && organization.mode!=='legacy'
+      ? org.normalizeOrganization(organization,width,height) : null;
     async function toPng(w,h,pixels) {
-      if (node) return source.sourcePng;
+      if (node) {
+        if (source?.toPng) return source.toPng(w,h,pixels);
+        if (source?.sourcePng && pixels===(image.sourceRgba??image.rgba)) return source.sourcePng;
+        return 'data:image/png;base64,' + require('./png.cjs').encode(w,h,pixels).toString('base64');
+      }
       if (source?.sourcePng && pixels===image.sourceRgba) return svg.pngBlobDataUrl(source.sourcePng);
       const canvas=new OffscreenCanvas(w,h);
       canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(pixels),w,h),0,0);
       return svg.pngBlobDataUrl(await canvas.convertToBlob());
     }
+    let fitted;
+    if (normalized?.mode==='panels' && (separate || variable)) {
+      const panelMap=org.buildPanelMap(normalized.panels,width,height);
+      const split=splitGeometryByPanels(image,geometryData,panelMap);
+      fitted=new Map();
+      for (const [id,data] of split) fitted.set(id,svgInk(data,variable,'p'+id+'-'));
+    } else {
+      fitted=svgInk(geometryData,variable);
+    }
     let xml;
-    if (separate) xml=await S.svg(E,svg,image,{layers},toPng,variable,fitted);
+    if (separate) xml=await S.svg(E,svg,image,{layers},toPng,variable,fitted,normalized);
     else if (variable) {
       const png=await toPng(width,height,image.sourceRgba??image.rgba);
-      xml=svg.makeLayeredSvg(E,image,192,layers,png,includeFills,edgeLimit,fitted);
+      xml=svg.makeLayeredSvg(E,image,192,layers,png,includeFills,edgeLimit,fitted,normalized);
     } else {
       xml='<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height
         +'"><g id="colors" fill-rule="nonzero">'+E.svgColorPaths(layers,edgeLimit)+'</g><g id="pen" fill="black">'+fitted.paths+'</g></svg>';
@@ -174,7 +304,7 @@
     return new Blob([xml],{type:'image/svg+xml'});
   }
 
-  const api={outline,geometry,svgInk,exportInk,fit};
+  const api={outline,geometry,svgInk,splitGeometryByPanels,exportInk,fit};
   if (typeof module!=='undefined' && module.exports) module.exports=api;
   else root.NazoriVector=api;
 })(globalThis);
