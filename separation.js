@@ -252,8 +252,30 @@
 
   function render(width,height,stack,solo=-1) {
     const data=new Uint8ClampedArray(width*height*4).fill(255);
-    for(const s of [...stack].reverse()) {
-      if(solo<0?s.hidden:s.id!==solo) continue;
+    // Track PSD folder visibility top-down so hidden folders hide their children in flat composites.
+    const visible=[];
+    if(solo<0) {
+      const hiddenStack=[];
+      let hiddenCount=0;
+      for(let i=0;i<stack.length;i++) {
+        const s=stack[i];
+        if(s.divider===1||s.divider===2) {
+          const isHidden=Boolean(s.hidden);
+          hiddenStack.push(isHidden);
+          if(isHidden) hiddenCount++;
+          visible.push(false);
+        } else if(s.divider===3) {
+          if(hiddenStack.pop()) hiddenCount--;
+          visible.push(false);
+        } else {
+          visible.push(!s.hidden && hiddenCount===0);
+        }
+      }
+    }
+    for(let idx=stack.length-1;idx>=0;idx--) {
+      const s=stack[idx];
+      if(s.divider) continue;
+      if(solo<0?!visible[idx]:s.id!==solo) continue;
       for(let y=0;y<s.height;y++) for(let x=0;x<s.width;x++) {
         const p=4*(y*s.width+x),q=4*((s.top+y)*width+s.left+x),a=s.pixels[p+3]/255*((s.opacity ?? 255)/255);
         if(!a) continue;
@@ -295,27 +317,67 @@
     return {layers,flat,stats,pen:{width,height,ink}};
   }
 
-  function psd(engine,writer,image,result,vector) {
+  function getOrganizer() {
+    return typeof module!=='undefined'&&module.exports ? require('./layer-organize.js') : root.NazoriOrganize;
+  }
+
+  function psd(engine,writer,image,result,vector,organization=null) {
     const {layers,flat,pen}=result;
     const source={name:'Original',label:'元絵',left:0,top:0,width:image.width,height:image.height,
       hidden:true,pixels:image.sourceRgba??image.rgba};
-    const top={...layers[0]};
-    if(vector) top.penContours=engine.vectorContours(pen,192,1500000);
-    return writer(image,[top,...layers.slice(1,-1),source,layers.at(-1)],flat,0);
+    const org=organization && organization.mode!=='legacy' ? getOrganizer() : null;
+    const normalized=org ? org.normalizeOrganization(organization,image.width,image.height) : null;
+    if(!normalized) {
+      const top={...layers[0]};
+      if(vector) top.penContours=engine.vectorContours(pen,192,1500000);
+      return writer(image,[top,...layers.slice(1,-1),source,layers.at(-1)],flat,0);
+    }
+    if(normalized.mode==='materials') {
+      const top={...layers[0]};
+      if(vector) top.penContours=engine.vectorContours(pen,192,1500000);
+      const organized=org.organizePsd({
+        image,penLayers:[top],otherLayers:layers.slice(1,-1),originalLayer:source,paperLayer:layers.at(-1),
+        separate:true,hideColors:false,organization:normalized,
+      });
+      return writer(image,organized.stack,flat,organized.activeLayer);
+    }
+    const panelMap=org.buildPanelMap(normalized.panels,image.width,image.height);
+    let penByPanel=null;
+    if(vector) {
+      const inkPieces=org.splitInkMask(panelMap,pen,192);
+      const rasterPieces=org.splitRasterLayer(panelMap,layers[0]);
+      penByPanel=org.rasterInkFallbacks(rasterPieces);
+      let remaining=1500000;
+      for(const [id,subInk] of inkPieces) {
+        const localContours=engine.vectorContours(subInk,192,remaining);
+        if(!localContours.length) continue;
+        remaining-=localContours.reduce((sum,ring)=>sum+ring.length,0);
+        const docContours=org.offsetContours(localContours,subInk.left,subInk.top);
+        const raster=rasterPieces.get(id);
+        const pixels=raster?.pixels ?? Uint8ClampedArray.from({length:subInk.width*subInk.height*4},
+          (_,idx)=>idx%4===3?255-subInk.ink[idx>>2]:0);
+        const bounds=raster ? {left:raster.left,top:raster.top,width:raster.width,height:raster.height}
+          : {left:subInk.left,top:subInk.top,width:subInk.width,height:subInk.height};
+        penByPanel.set(id,[{...layers[0],...bounds,pixels,penContours:docContours}]);
+      }
+    }
+    const organized=org.organizePsd({
+      image,penLayers:vector?[]:[layers[0]],otherLayers:layers.slice(1,-1),originalLayer:source,paperLayer:layers.at(-1),
+      separate:true,hideColors:false,organization:normalized,penByPanel,
+    });
+    return writer(image,organized.stack,flat,organized.activeLayer);
   }
 
-  async function svg(engine,svgTools,image,result,toPng,variable, fitted) {
+  async function svg(engine,svgTools,image,result,toPng,variable,fitted,organization=null) {
     const {width,height}=image,{layers,pen}=result;
-    const groups=[];
     const embed=async s=>{
       const url=await toPng(s.width,s.height,s.pixels);
       if(!/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(url)) throw new Error('Invalid PNG');
       return '<image x="'+s.left+'" y="'+s.top+'" width="'+s.width+'" height="'+s.height+'" xlink:href="'+url+'"/>';
     };
-    const group=(id,label,data,hidden=false)=>'<g inkscape:groupmode="layer" inkscape:label="'+label+
-      '" id="'+id+'"'+(hidden?' style="display:none"':'')+'>'+data+'</g>';
-    groups.push(group('source','元絵',await embed({left:0,top:0,width,height,pixels:image.sourceRgba??image.rgba}),true));
-    for(const s of layers.slice(1,-1).reverse()) {
+    const group=(id,label,data,hidden=false,attrs='')=>'<g inkscape:groupmode="layer" inkscape:label="'+label+
+      '" id="'+id+'"'+(attrs?' '+attrs:'')+(hidden?' style="display:none"':'')+'>'+data+'</g>';
+    const renderPlane=async s=>{
       // Flat paint remains an editable path. Multi-colour and textured planes
       // keep their own lossless RGBA instead of destroying gradients.
       let first=-1,uniform=true;
@@ -328,18 +390,94 @@
         if(first!==rgb) {uniform=false;break;}
         bytes[p/4]=0;
       }
-      let body;
       if(uniform&&first>=0&&[2,7,8,9,10,11,12].includes(s.id)) {
         const paths=engine.traceInk({...s,ink:bytes},128,1500000);
-        body='<path transform="translate('+s.left+' '+s.top+')" fill="#'+first.toString(16).padStart(6,'0')+
+        return '<path transform="translate('+s.left+' '+s.top+')" fill="#'+first.toString(16).padStart(6,'0')+
           '" fill-rule="evenodd" d="'+engine.contourPathData(paths)+'"/>';
-      } else body=await embed(s);
-      groups.push(group('plane-'+s.id,s.label,body,s.hidden));
+      }
+      return embed(s);
+    };
+    const sourceGroup=group('source','元絵',await embed({left:0,top:0,width,height,pixels:image.sourceRgba??image.rgba}),true);
+    const org=organization && organization.mode!=='legacy' ? getOrganizer() : null;
+    const normalized=org ? org.normalizeOrganization(organization,width,height) : null;
+
+    if(!normalized) {
+      const groups=[sourceGroup];
+      for(const s of layers.slice(1,-1).reverse()) {
+        groups.push(group('plane-'+s.id,s.label,await renderPlane(s),s.hidden));
+      }
+      const lines=fitted ?? (variable?svgTools.makeLinePaths(engine,pen,192,1500000):
+        {definitions:'',paths:'<path fill-rule="evenodd" d="'+engine.contourPathData(engine.vectorContours(pen,192,1500000))+'"/>'});
+      groups.push(group('lines',names[1],lines.paths));
+      return '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'"><defs>'+lines.definitions+'</defs>'+groups.join('')+'</svg>';
     }
-    const lines=fitted ?? (variable?svgTools.makeLinePaths(engine,pen,192,1500000):
-      {definitions:'',paths:'<path fill-rule="evenodd" d="'+engine.contourPathData(engine.vectorContours(pen,192,1500000))+'"/>'});
-    groups.push(group('lines',names[1],lines.paths));
-    return '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'"><defs>'+lines.definitions+'</defs>'+groups.join('')+'</svg>';
+
+    async function materialGroups(prefix,otherLayers,linePaths,allowEmptyLine=false) {
+      const buckets={guides:[],fills:[],tones:[],lines:[]};
+      for(const s of otherLayers) buckets[org.materialKey(s,true)].push(s);
+      // Paint bottom-to-top inside SVG: guides -> fills -> tones -> lines.
+      const out=[];
+      for(const key of ['guides','fills','tones','lines']) {
+        const sorted=org.sortSeparationTopToBottom(buckets[key]).reverse();
+        const items=[];
+        for(const s of sorted) {
+          items.push(org.svgLayer(prefix+'plane-'+s.id,s.label,await renderPlane(s),{hidden:Boolean(s.hidden)}));
+        }
+        if(key==='lines'&&(linePaths||allowEmptyLine)) {
+          items.push(org.svgLayer(prefix+'lines',names[1],linePaths,{attrs:'fill="#000"'}));
+        }
+        if(!items.length) continue;
+        const meta=org.materialMeta(key,true);
+        out.push(org.svgLayer(prefix+'mat-'+key,meta.label,items.join('')));
+      }
+      return out.join('');
+    }
+
+    if(normalized.mode==='materials') {
+      const lines=fitted ?? (variable?svgTools.makeLinePaths(engine,pen,192,1500000):
+        {definitions:'',paths:'<path fill-rule="evenodd" d="'+engine.contourPathData(engine.vectorContours(pen,192,1500000))+'"/>'});
+      const body=await materialGroups('',layers.slice(1,-1),lines.paths,true);
+      return '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'"><defs>'+lines.definitions+'</defs>'+sourceGroup+body+'</svg>';
+    }
+
+    // Panels + material folders mode.
+    const panelMap=org.buildPanelMap(normalized.panels,width,height);
+    const otherByPanel=new Map();
+    for(const s of layers.slice(1,-1)) {
+      for(const [id,piece] of org.splitRasterLayer(panelMap,s)) {
+        if(!otherByPanel.has(id)) otherByPanel.set(id,[]);
+        otherByPanel.get(id).push(piece);
+      }
+    }
+    const definitions=[];
+    const linesByPanel=new Map();
+    if(fitted instanceof Map) {
+      for(const [id,part] of fitted) {
+        if(part.definitions) definitions.push(part.definitions);
+        if(part.paths) linesByPanel.set(id,part.paths);
+      }
+    } else {
+      const inkPieces=org.splitInkMask(panelMap,pen,192);
+      for(const [id,subInk] of inkPieces) {
+        const part=variable
+          ? svgTools.makeLinePaths(engine,subInk,192,1500000,{idPrefix:'p'+id+'-',offsetX:subInk.left,offsetY:subInk.top})
+          : {definitions:'',paths:'<path id="p'+id+'-ink" fill-rule="evenodd" transform="translate('+subInk.left+' '+subInk.top+')" d="'+
+              engine.contourPathData(engine.vectorContours(subInk,192,1500000))+'"/>'};
+        if(part.definitions) definitions.push(part.definitions);
+        if(part.paths) linesByPanel.set(id,part.paths);
+      }
+    }
+    const hasCommon=(otherByPanel.get(0)?.length||0)>0||Boolean(linesByPanel.get(0));
+    const order=[...panelMap.panelIds.slice().reverse(),...(hasCommon?[0]:[])];
+    const groups=[sourceGroup];
+    for(const id of order) {
+      const pOther=otherByPanel.get(id)||[];
+      const pLines=linesByPanel.get(id)||'';
+      const emptyPanel=id>0&&!pOther.length&&!pLines;
+      const body=await materialGroups('panel-'+id+'-',pOther,pLines,emptyPanel);
+      groups.push(org.svgLayer('panel-'+id,org.panelName(id),body));
+    }
+    return '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'"><defs>'+definitions.join('')+'</defs>'+groups.join('')+'</svg>';
   }
 
   const api={names,keys,prepare,render,psd,svg};

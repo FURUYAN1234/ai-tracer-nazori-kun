@@ -165,7 +165,8 @@ def halve(rgba: np.ndarray) -> np.ndarray:
     h, w = rgba.shape[:2]
     nh, nw = (h + 1) // 2, (w + 1) // 2
     f = rgba.astype(np.float64)
-    a = f[..., 3:4] / 255.0
+    # Weight and denominator both use alpha in byte units.
+    a = f[..., 3:4]
     prem = np.concatenate([f[..., :3] * a, f[..., 3:4]], axis=2)
     pad = np.zeros((nh * 2, nw * 2, 4))
     pad[:h, :w] = prem

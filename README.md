@@ -1,4 +1,4 @@
-# AI Tracer Nazori-kun / AIトレーサー なぞり君 v1.3.0
+# AI Tracer Nazori-kun / AIトレーサー なぞり君 v1.3.1
 
 [![Open the web app / Webアプリを開く](docs/assets/button-open.png)](https://furuyan1234.github.io/ai-tracer-nazori-kun/)
 <a href="https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/heads/main.zip"><img src="docs/assets/button-download-zip.png" alt="Download the Windows source ZIP / Windows向けソースZIPをダウンロード" width="232" height="53"></a>
@@ -31,6 +31,28 @@ Once setup finishes, the launcher can reuse the installed components offline. If
 Launch the Windows app from `start_nazori.bat`, trace an illustration, and select **CLIP STUDIO PAINT (.clip)** under **File format**. Start with Palette A or B to keep its fills visible, or open the line-art result to start on white paper with the fills hidden. / `start_nazori.bat` からWindowsローカル版を起動し、イラストをトレスします。トレス結果の**保存形式**で **CLIP STUDIO PAINT (.clip)** を選びます。配色A・Bを選ぶと塗りが見える状態で保存でき、線画を選ぶと色別の塗りを非表示にした白地で開きます。
 
 In CLIP STUDIO PAINT, select **ペン線（ベクター）** and use the Object tool to move a fitted stroke or the Line Width tool to adjust it. Separate raster layers hold the remaining black areas, the color fills, the hidden original and the paper. If an original-size export exceeds the processing limits, switch to **Preview size**. The local service keeps the artwork on your computer. / クリスタで **ペン線（ベクター）** を選び、オブジェクトツールで線を動かしたり、線幅修正で太さを変えたりできます。残りの線とベタ、色別の塗り、非表示の元絵、用紙は別レイヤーです。元寸が処理の上限を超えるときは **プレビュー寸法** を選びます。原稿は端末内で処理します。
+
+## v1.3.1 · Layers by material or panel / 素材別・コマ別のレイヤー整理
+
+画像プレビューでレイヤー付きの保存形式を選び、「レイヤーの整理方法」を切り替えます。「コマ別＋素材別フォルダー（漫画）」では画像上を読み順にドラッグしてください。PSD、可変幅SVG、Windows版CLIPに対応し、輪郭SVGは「元絵をレイヤー分解」をオンにしたときに使えます。
+
+In the image preview choose a layered format, select the panel layout and drag over the image in reading order. This works for PSD, variable-width SVG and Windows CLIP. For outline SVG, enable original-image separation first.
+
+Saved layers can be organized into folders **by material** or **by comic panel**. The previous layout remains available. Organization runs on your device; artwork is not uploaded.
+
+- **By material**: line art, solids and screentones, fills and shadows, and guides. Colors of a normal trace go to a color-fill folder. Folders with nothing in them are omitted.
+- **By panel**: mark 1 to 12 rectangles. Each numbered panel folder is further organized by material. Raster and outline lines are cut at panel edges, while a fitted pen stroke that crosses panels stays whole. Such strokes, and content outside every rectangle, go to the page-common folder (「ページ共通」).
+- Raster layers are cut at rectangle edges. Where rectangles overlap, the smaller one takes the area. A rectangle left with no area of its own is rejected.
+- The original artwork and paper stay whole.
+- Panels are not detected automatically. Material classification includes estimates, so check the layers after saving.
+
+保存するレイヤーを「素材別」または「コマ別」のフォルダーに整理できます。従来の構成も引き続き使えます。整理は端末内で行い、原稿を外部に送信しません。
+
+- **素材別**: 線画、ベタ・トーン、塗り・影、ガイドに分けます。通常のトレス結果の色は「塗り（色別）」に収めます。該当する内容がないフォルダーは作りません。
+- **コマ別**: コマの範囲を矩形で1～12個指定します。「01コマ目」「02コマ目」…の各フォルダーを、さらに素材別に整理します。どの矩形にも入らない部分は「ページ共通」に入ります。ラスターや輪郭の線は境界で切り分けます。中心線抽出で作るペン線がコマをまたぐ場合は、切らずに「ページ共通」に入ります。
+- ラスターのレイヤーは矩形の境界で切り分けます。矩形が重なる場所は、小さい矩形のコマに入ります。重なりで中身の範囲がなくなる矩形は指定できません。
+- 元絵と用紙は分割せず、1枚のレイヤーとして残します。
+- コマの自動検出は行いません。素材の分類は推定を含むため、保存後にレイヤーを確認してください。
 
 ## v1.3.0 · Shared stroke fitting / SVG・PSDとCLIPの線を揃える
 
@@ -585,6 +607,10 @@ Set `includeVectorPsd: true` on `nazori_trace_png` to also save `trace-vector-pe
 - [GitHub](https://github.com/FURUYAN1234/clip-drop) · [note](https://note.com/happy_duck780/n/n8a38199a75db)
 
 ## ChangeLog / 更新履歴
+
+### v1.3.1
+
+- Layer organization by material or manually marked comic panel. / 素材別、または指定したコマ別のレイヤー整理を追加しました。
 
 ### v1.3.0
 

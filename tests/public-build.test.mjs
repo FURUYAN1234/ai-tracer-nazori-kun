@@ -47,8 +47,9 @@ test('the public build is versioned, cannot request remote data, and contains on
     assert.match(html, /id="export"[^>]*>保存<\/button>/);
     assert.match(html, /id="export-size"/);
     assert.match(html, /worker-src 'self'/);
+    assert.deepEqual(optionValues('export-organize'), ['materials', 'panels', 'legacy']);
     assert.deepEqual((await readdir(output)).sort(), [
-      '.nojekyll', 'LICENSE', 'app.js', 'contour-fit.js', 'downloads', 'engine.js', 'examples', 'export-worker.js', 'index.html', 'layered-svg.js', 'locale.js', 'psd.js', 'raster-source.js', 'separation.js', 'style.css', 'vector-ink.js',
+      '.nojekyll', 'LICENSE', 'app.js', 'contour-fit.js', 'downloads', 'engine.js', 'examples', 'export-worker.js', 'index.html', 'layer-organize.js', 'layered-svg.js', 'locale.js', 'psd.js', 'raster-source.js', 'separation.js', 'style.css', 'vector-ink.js',
     ]);
     assert.match(html, /href="downloads\/nazori-kun-manual\.pdf"[^>]*>操作マニュアル/);
     const manual = await readFile(join(output, 'downloads', 'nazori-kun-manual.pdf'));

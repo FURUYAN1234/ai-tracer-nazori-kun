@@ -34,7 +34,7 @@ export async function checkClipPython(python, { reportTimeout = false } = {}) {
 }
 
 // A single queue slot covers CLIP, browser vectors and the paired HTTP MCP.
-export function createClipHandler(python, send) {
+export function createClipHandler(python, send, { timeoutMs = 120_000, runCommand = run } = {}) {
   let busy = false;
   async function convert(request, vectors) {
     if (busy) throw new Error('clip-busy');
@@ -46,7 +46,7 @@ export function createClipHandler(python, send) {
       const input = join(folder, 'layers.dat');
       const output = join(folder, vectors ? 'strokes.bin' : 'export.clip');
       await pipeline(request, createWriteStream(input, { flags: 'wx' }));
-      const { stdout } = await run(python, [input, output, ...(vectors ? ['--vectors'] : [])], 120_000);
+      const { stdout } = await runCommand(python, [input, output, ...(vectors ? ['--vectors'] : [])], timeoutMs);
       const info = JSON.parse(stdout);
       return {bytes:await readFile(output),info};
     } finally {
@@ -71,8 +71,12 @@ export function createClipHandler(python, send) {
       });
     } catch (error) {
       if (error.message === 'clip-busy') return send(response, 429, 'clip-busy', { Connection: 'close' });
+      if (error.killed) return send(response, 504, 'clip-timeout', { Connection: 'close' });
       const reason = error.stderr?.trim();
       if (reason === 'ink-too-complex') return send(response, 422, 'clip-complex');
+      if (reason === 'too-many-layers') return send(response, 422, 'clip-layers');
+      if (reason === 'clip-capacity') return send(response, 413, 'clip-capacity');
+      if (reason === 'invalid-panel-map') return send(response, 400, 'clip-panels');
       if (reason === 'invalid-image') return send(response, 400, 'clip-invalid');
       if (!await checkClipPython(python)) return send(response, 503, 'clip-setup', { Connection: 'close' });
       return send(response, 500, 'clip-failed');

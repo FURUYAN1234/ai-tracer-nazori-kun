@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { buildPublic } from '../scripts/build-public.mjs';
+import { clipMediaType, createClipHandler } from '../scripts/clip-backend.mjs';
 import { startLocalServer } from '../scripts/local-server.mjs';
 import E from '../engine.js';
 
@@ -57,4 +59,50 @@ test('CLIP payload carries editable-profile pixels, retained paint and a hidden 
     [['ink', false], ['fill', true], ['source', true], ['paper', false]]);
   assert.deepEqual([...new Uint8Array(data, size + 4)],
     [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4]);
+});
+
+test('CLIP backend returns dedicated timeout (504) and capacity (413) error codes without relaxing limits', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'nazori-clip-err-'));
+  try {
+    const fakePy = join(folder, 'python.exe');
+    await writeFile(fakePy, 'stub');
+    const host = '127.0.0.1:8765';
+    const invoke = async (runCommand) => {
+      let result;
+      const handler = createClipHandler(fakePy, (_res, status, body, headers) => {
+        result = { status, body, headers };
+      }, { runCommand });
+      const req = Readable.from([Buffer.from([1, 2, 3, 4, 5])]);
+      req.method = 'POST';
+      req.headers = { origin: 'http://' + host, 'content-type': clipMediaType, 'content-length': '5' };
+      await handler(req, {}, host, false);
+      return result;
+    };
+
+    const timedOut = await invoke(async (_py, _args, timeout) => {
+      assert.equal(timeout, 120_000, 'default 120s timeout must stay enforced');
+      throw Object.assign(new Error('Command timed out'), { killed: true, signal: 'SIGTERM' });
+    });
+    assert.equal(timedOut.status, 504);
+    assert.equal(timedOut.body, 'clip-timeout');
+
+    const overCap = await invoke(async () => {
+      throw Object.assign(new Error('Command failed'), { stderr: 'clip-capacity\n' });
+    });
+    assert.equal(overCap.status, 413);
+    assert.equal(overCap.body, 'clip-capacity');
+
+    const tooMany = await invoke(async () => {
+      throw Object.assign(new Error('Command failed'), { stderr: 'too-many-layers\n' });
+    });
+    assert.equal(tooMany.status, 422);
+    assert.equal(tooMany.body, 'clip-layers');
+    const invalidMap = await invoke(async () => {
+      throw Object.assign(new Error('Command failed'), { stderr: 'invalid-panel-map\n' });
+    });
+    assert.equal(invalidMap.status, 400);
+    assert.equal(invalidMap.body, 'clip-panels');
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
 });

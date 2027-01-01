@@ -16,6 +16,7 @@ from clip_strokes import FAINT_INK, fine_ridges, paint_path, split_ink
 import clip_strokes
 from clip_refine import (_fine_render, _light_page, balance_strokes, fit_light_lines,
                          fit_profiles, optimize_profiles, reconnect)
+from clip_folders import organize_clip_document, validate_organization, verify_clip_tree
 from clipvec.document import ClipDocument
 from clipvec.vector import Point, Stroke
 
@@ -28,6 +29,7 @@ def read_payload(stream):
     width, height = metadata["width"], metadata["height"]
     if not all(type(value) is int and 0 < value <= 8192 for value in (width, height)) or width * height > 16_000_000:
         raise ValueError("invalid-canvas")
+    organization = validate_organization(metadata.get("organization"), width, height)
     layers = metadata["layers"]
     if not 3 <= len(layers) <= 303 or [layers[i]["kind"] for i in (0, -2, -1)] != ["ink", "source", "paper"]:
         raise ValueError("invalid-layers")
@@ -54,7 +56,7 @@ def read_payload(stream):
         records.append((layer, pixels))
     if stream.read(1):
         raise ValueError("trailing-data")
-    return width, height, records
+    return width, height, records, organization
 
 
 def recover_line_fragments(records, occupied, candidates, details):
@@ -1390,7 +1392,7 @@ def vector_profiles(lines):
 
 def write_vectors(source, destination):
     with gzip.open(source, "rb") as stream:
-        width, height, records = read_payload(stream)
+        width, height, records, _ = read_payload(stream)
     before = [pixels for _, pixels in records]
     lines, residual = prepare_brush_lines(records)
     # The fitter can transfer fine strokes out of other separated planes.
@@ -1414,43 +1416,58 @@ def write_vectors(source, destination):
 
 def write_clip(source, destination):
     with gzip.open(source, "rb") as stream:
-        width, height, records = read_payload(stream)
+        width, height, records, organization = read_payload(stream)
     _, ink = records[0]
     lines, residual = prepare_brush_lines(records)
     document = ClipDocument.new(width, height)
-    original_vector = document.vector_layers()[0]
-    document.set_layer_props(original_vector.layer_id, name="ペン線（ベクター）",
-                             visible=not records[0][0]["hidden"])
-    brush = document.default_brush_id()
-    strokes = []
-    for line in lines:
-        radius = float(max(line[:, 2]))
-        points = [Point(float(x), float(y), width=float(r / radius), opacity=float(opacity))
-                  for x, y, r, opacity in line]
-        strokes.append(Stroke(points, color=(0, 0, 0), radius=radius, brush_id=brush))
-    document.set_strokes(original_vector.layer_id, strokes)
-    document.con.execute("update BrushStyle set AntiAlias=?", (1,))
-
-    ink_record = dict(records[0][0], name="残りの線・ベタ（ラスター）")
-    remaining_ink = ink.copy()
-    remaining_ink[:, :, 3] = residual
-    below = original_vector.layer_id
-    for layer, pixels in [(ink_record, remaining_ink), *records[1:]]:
-        x, y = layer["left"], layer["top"]
-        h, w = pixels.shape[:2]
-        if (h, w) == (height, width):
-            canvas = pixels
+    proof = None
+    try:
+        if organization is not None:
+            proof = organize_clip_document(document, width, height, records, lines, residual, organization)
         else:
-            canvas = np.zeros((height, width, 4), dtype=np.uint8)
-            canvas[y:y+h, x:x+w] = pixels
-        below = document.add_raster_layer(layer["name"], canvas, below=below)
-        document.set_layer_props(below, visible=not layer["hidden"])
+            original_vector = document.vector_layers()[0]
+            document.set_layer_props(original_vector.layer_id, name="ペン線（ベクター）",
+                                     visible=not records[0][0]["hidden"])
+            brush = document.default_brush_id()
+            strokes = []
+            for line in lines:
+                radius = float(max(line[:, 2]))
+                points = [Point(float(x), float(y), width=float(r / radius), opacity=float(opacity))
+                          for x, y, r, opacity in line]
+                strokes.append(Stroke(points, color=(0, 0, 0), radius=radius, brush_id=brush))
+            document.set_strokes(original_vector.layer_id, strokes)
+            document.con.execute("update BrushStyle set AntiAlias=?", (1,))
 
-    document.save(str(destination))
+            ink_record = dict(records[0][0], name="残りの線・ベタ（ラスター）")
+            remaining_ink = ink.copy()
+            remaining_ink[:, :, 3] = residual
+            below = original_vector.layer_id
+            for layer, pixels in [(ink_record, remaining_ink), *records[1:]]:
+                x, y = layer["left"], layer["top"]
+                h, w = pixels.shape[:2]
+                if (h, w) == (height, width):
+                    canvas = pixels
+                else:
+                    canvas = np.zeros((height, width, 4), dtype=np.uint8)
+                    canvas[y:y+h, x:x+w] = pixels
+                below = document.add_raster_layer(layer["name"], canvas, below=below)
+                document.set_layer_props(below, visible=not layer["hidden"])
+
+        document.save(str(destination))
+    finally:
+        document.db.close()
+
+    if proof is not None:
+        readback = ClipDocument.load(str(destination))
+        try:
+            verify_clip_tree(readback, width, height, proof)
+        finally:
+            readback.db.close()
+
     mask = ink[:, :, 3] >= 64
     converted = np.count_nonzero(mask & (residual == 0))
     total = np.count_nonzero(mask)
-    return {"strokes": len(strokes), "coverage": round(100 * converted / total, 1) if total else 0}
+    return {"strokes": len(lines), "coverage": round(100 * converted / total, 1) if total else 0}
 
 
 if __name__ == "__main__":
@@ -1463,5 +1480,6 @@ if __name__ == "__main__":
             writer = write_vectors if sys.argv[3:] == ["--vectors"] else write_clip
             print(json.dumps(writer(Path(sys.argv[1]), Path(sys.argv[2]))))
         except (ValueError, KeyError, TypeError, IndexError, struct.error, gzip.BadGzipFile, EOFError) as error:
-            print("ink-too-complex" if str(error) == "ink-too-complex" else "invalid-image", file=sys.stderr)
+            known = {"ink-too-complex", "too-many-layers", "clip-capacity", "invalid-panel-map", "readback-failed"}
+            print(str(error) if str(error) in known else "invalid-image", file=sys.stderr)
             sys.exit(2)

@@ -130,7 +130,7 @@ def build():
     m.link("GitHubでWindows版の入手方法を確認する", GIT)
     m.section("最初の一枚", "起動時のカラー作例「凧職人」で「トレスする」を押します。白黒の作例は「画像一覧」で「時計職人」を選び、「作業画面で開く」を押します。手持ちの画像は上部の「画像を取り込む」からPNG・JPEG・WebPを選びます。複数枚も読み込めます。")
     m.screenshot("image-list.jpg", "画像一覧で元絵と作業後を確認。サムネイルを押すと画像プレビューを開きます。", limit=180)
-    m.section("このマニュアルの内容", "2 原稿とペンタッチ／3 描画の再生と色の調整／4 書き出し／5 PSDで色を編集する／6 作業の再開・API設定・MCP／13 編集用SVG／17 ベクターのペン線を持つPSD／19 クリスタ形式で保存")
+    m.section("このマニュアルの内容", "2 原稿とペンタッチ／3 描画の再生と色の調整／4 書き出し／5 PSDで色を編集する／6 作業の再開・API設定・MCP／13 編集用SVG／17 ベクターのペン線を持つPSD／19 クリスタ形式で保存／23 素材別・コマ別の整理")
 
     m.start("原稿を選んでトレスする", "原稿とペンタッチ")
     m.section("カラー原稿と白黒原稿", "カラー原稿では、ペン入れの後に筆へ切り替わり、元絵から拾った色を塗ります。白黒原稿は線画まで進みます。処理が終わると、元絵と作業後の絵が横に並びます。")
@@ -250,6 +250,20 @@ def build():
     m.paragraph('5. In CLIP STUDIO PAINT, hide the original. Inspect vectors over white paper for gaps. Restore residual ink and tones at the same zoom to check thick edges. On a copy, move one stroke and reopen after saving to check nearby lines.')
     m.paragraph('For scripts, tools/open-clip-windows.ps1 accepts an absolute path to a local .clip copy on a fixed drive. It normalizes separators for the default PAINT installation.')
     m.paragraph('Tracing and separation run locally. Windows CLIP export uses fixed coefficients calibrated from saved brush strokes. No training on your artwork or external API is required.')
+    m.language = "ja"
+    m.start('v1.3.1\u3000素材別・コマ別の整理', "レイヤー整理")
+    m.paragraph('画像プレビューでレイヤー付きの保存形式を選び、「レイヤーの整理方法」を切り替えます。「コマ別＋素材別フォルダー（漫画）」では画像上を読み順にドラッグしてください。PSD、可変幅SVG、Windows版CLIPに対応し、輪郭SVGは「元絵をレイヤー分解」をオンにしたときに使えます。')
+    m.section("素材別", "線画、ベタ・トーン、塗り・影、ガイドに分けます。通常のトレス結果の色は「塗り（色別）」に収めます。該当する内容がないフォルダーは作りません。")
+    m.section("コマ別", "コマの範囲を矩形で1～12個指定します。「01コマ目」などのフォルダーを、さらに素材別に整理します。どの矩形にも入らない部分は「ページ共通」に入ります。ラスターや輪郭の線は境界で切り分けます。中心線抽出で作るペン線がコマをまたぐ場合は、切らずに「ページ共通」に入ります。")
+    m.section("境界と重なり", "ラスターのレイヤーは矩形の境界で切り分けます。矩形が重なる場所は小さい矩形のコマに入ります。重なりで範囲がなくなる矩形は指定できません。元絵と用紙は1枚のまま残ります。")
+    m.section("保存後の確認", "コマの自動検出は行いません。素材の分類は推定を含みます。編集ソフトでフォルダー名、コマの割り当て、表示状態を確認し、元原稿は保管してください。")
+    m.language = "en"
+    m.start('v1.3.1 · Layers by material or panel', "LAYER ORGANIZATION")
+    m.paragraph("In the image preview choose a layered format, select the panel layout and drag over the image in reading order. This works for PSD, variable-width SVG and Windows CLIP. For outline SVG, enable original-image separation first.")
+    m.section("By material", "Layers are grouped into line art, solids and screentones, fills and shadows, and guides. Colors of a normal trace go to a color-fill folder. Empty folders are omitted.")
+    m.section("By panel", "Mark 1 to 12 rectangles. Each numbered panel folder is further organized by material. Raster and outline lines are cut at panel edges, while a fitted pen stroke that crosses panels stays whole. Such strokes, and content outside every rectangle, go to the page-common folder.")
+    m.section("Edges and overlaps", "Raster layers are cut at rectangle edges. Where rectangles overlap, the smaller panel takes the area. A rectangle left with no area is rejected. The original artwork and paper stay whole.")
+    m.section("Check the saved file", "Panels are not detected automatically, and material classification includes estimates. Check folder names, panel assignment and visibility in your editor, and keep the original.")
     m.finish()
 
 
@@ -265,7 +279,7 @@ def build_english(m):
     m.link("Open the source repository for downloads", GIT)
     m.section("Trace your first image", "Start with the color Kite maker example and select Trace. Open Watchmaker from the Image library to try monochrome tracing. To use your own artwork, select Import images and choose one or more PNG, JPEG, or WebP files.")
     m.screenshot("image-list.jpg", "Image library with originals and results. Select a thumbnail to preview it. The screenshot shows the Japanese interface.", limit=160)
-    m.section("In this manual", "8 Artwork and pen styles | 9 Replay and palettes | 10 Export | 11 Editing color in a PSD | 12 Projects, API, and MCP | 14 Variable-width SVG | 18 Vector ink PSD | 20 CLIP export")
+    m.section("In this manual", "8 Artwork and pen styles | 9 Replay and palettes | 10 Export | 11 Editing color in a PSD | 12 Projects, API, and MCP | 14 Variable-width SVG | 18 Vector ink PSD | 20 CLIP export | 24 Layers by material or panel")
 
     m.start("Select and trace your artwork", "ARTWORK AND PEN STYLES")
     m.section("Color and monochrome artwork", "For color artwork, the pen traces the lines first, then the brush fills in colors recovered from the original. Monochrome artwork produces line art. Once tracing finishes, compare the original and the result side by side.")

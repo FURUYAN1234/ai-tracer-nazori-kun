@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="style.css">
   <script defer src="contour-fit.js"></script>
   <script defer src="engine.js"></script>
+  <script defer src="layer-organize.js"></script>
   <script defer src="separation.js"></script>
   <script defer src="layered-svg.js"></script>
   <script defer src="psd.js"></script>
@@ -136,6 +137,24 @@
                 <label for="split-plane" id="split-label">表示する層</label>
                 <select id="split-plane"></select>
                 <p class="hint" id="split-stats" role="status"></p>
+              </div>
+            </section>
+            <section id="organize-controls" hidden>
+              <label for="export-organize" id="organize-label">レイヤーの整理方法</label>
+              <select id="export-organize" aria-describedby="organize-note">
+                <option value="materials">素材別フォルダー（推奨）</option>
+                <option value="panels">コマ別＋素材別フォルダー（漫画）</option>
+                <option value="legacy">従来方式（そのまま）</option>
+              </select>
+              <p class="hint" id="organize-note"></p>
+              <div id="panel-controls" hidden>
+                <p class="hint" id="panel-hint">画像上をドラッグしてコマの矩形を追加します（最大12コマ）。枠外の余白は「ページ共通」にまとまります。</p>
+                <ul id="panel-list" class="panel-list" aria-label="指定したコマ一覧"></ul>
+                <div class="panel-actions">
+                  <button id="panel-undo" type="button">1つ戻す</button>
+                  <button id="panel-clear" type="button">すべて消去</button>
+                </div>
+                <p class="hint" id="panel-status" role="status"></p>
               </div>
             </section>
             <div class="export-controls">

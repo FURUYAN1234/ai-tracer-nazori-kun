@@ -3,7 +3,7 @@ name: nazori-kun
 description: Use AI Tracer Nazori-kun (AIトレーサー なぞり君) to trace an illustration, recover flat colors, separate line, tone and shadow layers, preview replay, export PNG, PSD, SVG or JSON, save editable CLIP on Windows, or process a local PNG through MCP.
 ---
 
-# AI Tracer Nazori-kun v1.2.0
+# AI Tracer Nazori-kun v1.3.1
 
 Use the [web app](https://furuyan1234.github.io/ai-tracer-nazori-kun/) for interactive tracing, palettes, and replay. Use the [official source and manual](https://github.com/FURUYAN1234/ai-tracer-nazori-kun) for local installation and MCP setup. Choose Japanese or English from the header. The tracing engine processes supplied pixels locally and needs no inference API or API key.
 
@@ -27,6 +27,16 @@ Choose PNG for final pixels, **SVG (outlines)** to edit the silhouette, and **SV
 4. Saving while viewing one layer still exports **all separated layers**. The source and shadow guide start hidden. SVG preserves editable outlines or supported width paths and embeds textured planes as PNG. PSD offers raster ink or a vector mask. Local Windows CLIP keeps editable pen strokes and residual raster ink. Reopen in the target editor, verify layer visibility and edit a copy.
 5. For Windows CLIP export, hide the original and keep white paper visible in CLIP STUDIO PAINT. Inspect the vector ink alone for missing strokes and broken crossings. Restore the visible raster layers and check faded details and thickened edges at the same zoom. Move one line with the Object tool on a copy, save and reopen it to check that neighboring strokes stay in place.
 5. This is a browser export option. The PNG MCP tool does not have a separation switch. Never report a normal palette export as a separated source.
+
+## Organize layers by material or panel (v1.3.1)
+
+In the image preview choose a layered format, select the panel layout and drag over the image in reading order. This works for PSD, variable-width SVG and Windows CLIP. For outline SVG, enable original-image separation first.
+
+- Ask which layout the user wants: by material, by panel, or the previous layout.
+- By material groups line art, solids and screentones, fills and shadows, and guides. Empty groups are omitted.
+- By panel needs 1 to 12 rectangles for the panels. Use the panels the user specifies; there is no automatic panel detection. Content outside all rectangles goes to 「ページ共通」. Raster and outline lines are cut at panel edges; a fitted pen stroke crossing panels stays whole in 「ページ共通」. Where rectangles overlap, the smaller one takes the area.
+- Open the saved file and check folder names, panel assignment and visibility before reporting success. Classification includes estimates.
+- Do not assume the MCP tool offers these layouts; check the exposed tool schema.
 
 ## Save an editable CLIP document on Windows
 

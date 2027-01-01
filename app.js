@@ -1,6 +1,7 @@
 (() => {
   'use strict';
   const E = window.KomaEngine;
+  const O = window.NazoriOrganize;
   const workerUrl = new URL('export-worker.js', document.baseURI);
   if (document.currentScript?.src) workerUrl.search = new URL(document.currentScript.src).search;
   const raster = window.NazoriRaster;
@@ -8,6 +9,11 @@
   const $ = id => document.getElementById(id);
   const clipEnabled = document.documentElement.hasAttribute('data-clip-export');
   if (clipEnabled) $('export-type').add(new Option('CLIP STUDIO PAINT (.clip)', 'clip'));
+  const organizeStorageKey = 'nazori-layer-organize';
+  try {
+    const savedOrganize = localStorage.getItem(organizeStorageKey);
+    if (['materials', 'panels', 'legacy'].includes(savedOrganize)) $('export-organize').value = savedOrganize;
+  } catch { /* private browsing */ }
   const limit = 8;
   const roleLimit = 300;
   const duration = 16700;
@@ -508,9 +514,10 @@
       data.panels = [];
       let sourceBytes = 0;
       for (const panel of panels) {
-        const { name, markers, sourceRoles, barriers, traced, originalFile, originalWidth, originalHeight, sourcePng } = panel;
+        const { name, markers, sourceRoles, barriers, traced, originalFile, originalWidth, originalHeight, sourcePng, panelRegions } = panel;
         const source = sourcePng ? await blobDataUrl(sourcePng) : output(panel, 'source').toDataURL('image/png');
         const record = { name, markers, sourceRoles, barriers, traced, source };
+        if (panelRegions?.length) record.panelRegions = panelRegions;
         if (originalWidth) {
           record.originalWidth = originalWidth;
           record.originalHeight = originalHeight;
@@ -605,7 +612,18 @@
           || !panel.markers.every(marker => marker && coordinate(marker.x, width) && coordinate(marker.y, height) && validRole(marker.role))
           || !panel.barriers.every(line => Array.isArray(line) && line.length === 4 && line.every((value, i) => coordinate(value, i % 2 ? height : width))))
         throw new Error('塗り分けの位置データが壊れています。');
-      panels.push({ name: panel.name, markers: panel.markers, sourceRoles, barriers: panel.barriers, traced: panel.traced !== false, ...drawing });
+      let panelRegions = [];
+      if (panel.panelRegions !== undefined) {
+        if (!Array.isArray(panel.panelRegions) || panel.panelRegions.length > O.MAX_PANELS
+            || !panel.panelRegions.every(rect => rect && typeof rect === 'object'
+              && [rect.x, rect.y, rect.width, rect.height].every(Number.isSafeInteger)
+              && rect.x >= 0 && rect.y >= 0 && rect.width >= 1 && rect.height >= 1
+              && rect.x + rect.width <= width && rect.y + rect.height <= height)) {
+          throw new Error('コマ範囲のデータが壊れています。');
+        }
+        panelRegions = panel.panelRegions.map(({ x, y, width: w, height: h }) => ({ x, y, width: w, height: h }));
+      }
+      panels.push({ name: panel.name, markers: panel.markers, sourceRoles, barriers: panel.barriers, panelRegions, traced: panel.traced !== false, ...drawing });
     }
     const strength = Number.isInteger(data.strength) && data.strength >= 0 && data.strength <= 100 ? data.strength : 100;
     return { name: data.name, threshold: data.threshold, pen: styles.includes(data.pen) ? data.pen : 'g', strength,
@@ -668,16 +686,250 @@
     openReplay({ returnToComparison: true });
   }
 
+  const svgNs = 'http://www.w3.org/2000/svg';
+  let panelDrag = null;
+
+  function supportsOrganize(format, separate) {
+    return ['clip', 'psd', 'vector-psd', 'layered-svg'].includes(format) || (separate && format === 'svg');
+  }
+
+  function currentOrganization(panel, targetWidth = panel.width, targetHeight = panel.height) {
+    const format = $('export-type').value;
+    const separate = $('separate').checked;
+    if (!supportsOrganize(format, separate)) return null;
+    const mode = $('export-organize').value;
+    if (mode === 'legacy') return null;
+    if (mode === 'materials') return { mode: 'materials' };
+    const scaled = O.scalePanels(panel.panelRegions || [], panel.width, panel.height, targetWidth, targetHeight);
+    return { mode: 'panels', panels: scaled };
+  }
+
+  function setExportPreview(canvasElement) {
+    const wrap = document.createElement('div');
+    wrap.className = 'export-canvas-wrap';
+    const overlay = document.createElementNS(svgNs, 'svg');
+    overlay.classList.add('panel-overlay');
+    overlay.setAttribute('viewBox', '0 0 ' + canvasElement.width + ' ' + canvasElement.height);
+    overlay.setAttribute('aria-label', t('画像上をドラッグしてコマの矩形を指定', 'Drag on the image to draw panel rectangles'));
+    overlay.hidden = true;
+    attachPanelOverlay(overlay);
+    wrap.append(canvasElement, overlay);
+    $('export-image').replaceChildren(wrap);
+    renderPanelOverlay();
+  }
+
+  function attachPanelOverlay(overlay) {
+    function pointerPoint(event) {
+      const box = overlay.getBoundingClientRect();
+      const { width, height } = exportSelection.panel;
+      const x = Math.max(0, Math.min(width, Math.round((event.clientX - box.left) * width / Math.max(1, box.width))));
+      const y = Math.max(0, Math.min(height, Math.round((event.clientY - box.top) * height / Math.max(1, box.height))));
+      return [x, y];
+    }
+    overlay.addEventListener('pointerdown', event => {
+      if (!exportSelection || savingExport || !event.isPrimary || event.button !== 0) return;
+      if ($('export-organize').value !== 'panels') return;
+      overlay.setPointerCapture(event.pointerId);
+      const start = pointerPoint(event);
+      panelDrag = { id: event.pointerId, start, end: start };
+      renderPanelOverlay();
+    });
+    overlay.addEventListener('pointermove', event => {
+      if (!panelDrag || panelDrag.id !== event.pointerId) return;
+      panelDrag.end = pointerPoint(event);
+      renderPanelOverlay();
+    });
+    const finishDrag = event => {
+      if (!panelDrag || panelDrag.id !== event.pointerId) return;
+      const { start, end } = panelDrag;
+      panelDrag = null;
+      const panel = exportSelection?.panel;
+      if (panel && event.type === 'pointerup') {
+        const x = Math.min(start[0], end[0]), y = Math.min(start[1], end[1]);
+        const w = Math.abs(end[0] - start[0]), h = Math.abs(end[1] - start[1]);
+        if (w >= 4 && h >= 4) {
+          panel.panelRegions ??= [];
+          if (panel.panelRegions.length >= O.MAX_PANELS) {
+            writeMessage('export-status', 'コマは最大' + O.MAX_PANELS + '個まで指定できます。',
+              'Up to ' + O.MAX_PANELS + ' panels can be specified.');
+          } else {
+            panel.panelRegions.push({ x, y, width: w, height: h });
+            writeMessage('export-status', '');
+          }
+        }
+      }
+      syncOrganizeControls();
+    };
+    overlay.addEventListener('pointerup', finishDrag);
+    overlay.addEventListener('pointercancel', finishDrag);
+  }
+
+  function renderPanelOverlay() {
+    const overlay = $('export-image').querySelector('.panel-overlay');
+    if (!overlay || !exportSelection) return;
+    const { panel } = exportSelection;
+    const active = supportsOrganize($('export-type').value, $('separate').checked)
+      && $('export-organize').value === 'panels';
+    overlay.hidden = !active;
+    if (!active) return;
+    const regions = panel.panelRegions || [];
+    const stroke = Math.max(1.5, panel.width / 220);
+    const fontSize = Math.max(14, Math.round(Math.min(panel.width, panel.height) * 0.048));
+    const nodes = [];
+    regions.forEach((rect, index) => {
+      const group = document.createElementNS(svgNs, 'g');
+      const box = document.createElementNS(svgNs, 'rect');
+      box.setAttribute('x', String(rect.x));
+      box.setAttribute('y', String(rect.y));
+      box.setAttribute('width', String(rect.width));
+      box.setAttribute('height', String(rect.height));
+      box.setAttribute('fill', 'rgba(2, 132, 199, 0.16)');
+      box.setAttribute('stroke', '#0284c7');
+      box.setAttribute('stroke-width', String(stroke));
+      const label = document.createElementNS(svgNs, 'text');
+      label.setAttribute('x', String(rect.x + Math.max(4, fontSize * 0.25)));
+      label.setAttribute('y', String(rect.y + fontSize * 1.05));
+      label.setAttribute('font-size', String(fontSize));
+      label.setAttribute('font-weight', '700');
+      label.setAttribute('fill', '#075985');
+      label.setAttribute('stroke', '#ffffff');
+      label.setAttribute('stroke-width', String(Math.max(2, fontSize * 0.18)));
+      label.setAttribute('paint-order', 'stroke');
+      label.textContent = String(index + 1).padStart(2, '0');
+      group.append(box, label);
+      nodes.push(group);
+    });
+    if (panelDrag) {
+      const x = Math.min(panelDrag.start[0], panelDrag.end[0]);
+      const y = Math.min(panelDrag.start[1], panelDrag.end[1]);
+      const w = Math.abs(panelDrag.end[0] - panelDrag.start[0]);
+      const h = Math.abs(panelDrag.end[1] - panelDrag.start[1]);
+      if (w >= 1 && h >= 1) {
+        const preview = document.createElementNS(svgNs, 'rect');
+        preview.setAttribute('x', String(x));
+        preview.setAttribute('y', String(y));
+        preview.setAttribute('width', String(w));
+        preview.setAttribute('height', String(h));
+        preview.setAttribute('fill', 'rgba(128, 67, 118, 0.16)');
+        preview.setAttribute('stroke', '#804376');
+        preview.setAttribute('stroke-width', String(stroke));
+        preview.setAttribute('stroke-dasharray', String(stroke * 3) + ' ' + String(stroke * 2));
+        nodes.push(preview);
+      }
+    }
+    overlay.replaceChildren(...nodes);
+  }
+
+  function syncOrganizeControls() {
+    if (!exportSelection) return;
+    const { panel } = exportSelection;
+    const format = $('export-type').value;
+    const separate = $('separate').checked;
+    const supported = supportsOrganize(format, separate);
+    $('organize-controls').hidden = !supported;
+    if (!supported) {
+      $('panel-controls').hidden = true;
+      renderPanelOverlay();
+      if (!savingExport && !$('split-plane').disabled) $('export').disabled = false;
+      return;
+    }
+    const mode = $('export-organize').value;
+    const note = mode === 'materials'
+      ? t('線画・ベタ/トーン・塗り/影・ガイドの素材別フォルダーに整理します。',
+        'Groups layers into Line art, Tones, Fills/Shadows, and Guides folders.')
+      : mode === 'panels'
+        ? t('指定したコマ別フォルダーの中で素材別に整理します。枠外やコマをまたぐペン線は「ページ共通」に収まります。',
+          'Organizes layers by panel folder and material subfolders. Margins and cross-panel strokes go into Shared page.')
+        : t('これまでの標準構成のまま保存します。', 'Saves using the original layer layout.');
+    $('organize-note').textContent = note;
+    $('panel-controls').hidden = mode !== 'panels';
+    renderPanelOverlay();
+    const list = $('panel-list');
+    const status = $('panel-status');
+    let panelValid = true;
+    if (mode === 'panels') {
+      const regions = panel.panelRegions || [];
+      $('panel-undo').disabled = savingExport || !regions.length;
+      $('panel-clear').disabled = savingExport || !regions.length;
+      list.replaceChildren(...regions.map((rect, index) => {
+        const item = document.createElement('li');
+        item.className = 'panel-row';
+        const info = document.createElement('span');
+        const heading = document.createElement('strong');
+        heading.textContent = t(O.panelName(index + 1), 'Panel ' + String(index + 1).padStart(2, '0'));
+        const coords = document.createElement('small');
+        coords.textContent = rect.x + ',' + rect.y + ' · ' + rect.width + '×' + rect.height;
+        info.append(heading, coords);
+        const actions = document.createElement('div');
+        actions.className = 'panel-row-actions';
+        const moveUp = document.createElement('button');
+        moveUp.type = 'button';
+        moveUp.textContent = '↑';
+        moveUp.disabled = savingExport || index === 0;
+        moveUp.setAttribute('aria-label', t((index + 1) + 'コマ目を前へ移動', 'Move panel ' + (index + 1) + ' up'));
+        moveUp.onclick = () => {
+          [regions[index - 1], regions[index]] = [regions[index], regions[index - 1]];
+          syncOrganizeControls();
+        };
+        const moveDown = document.createElement('button');
+        moveDown.type = 'button';
+        moveDown.textContent = '↓';
+        moveDown.disabled = savingExport || index === regions.length - 1;
+        moveDown.setAttribute('aria-label', t((index + 1) + 'コマ目を後ろへ移動', 'Move panel ' + (index + 1) + ' down'));
+        moveDown.onclick = () => {
+          [regions[index + 1], regions[index]] = [regions[index], regions[index + 1]];
+          syncOrganizeControls();
+        };
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.textContent = '×';
+        remove.disabled = savingExport;
+        remove.setAttribute('aria-label', t((index + 1) + 'コマ目を削除', 'Delete panel ' + (index + 1)));
+        remove.onclick = () => {
+          regions.splice(index, 1);
+          syncOrganizeControls();
+        };
+        actions.append(moveUp, moveDown, remove);
+        item.append(info, actions);
+        return item;
+      }));
+      if (!regions.length) {
+        panelValid = false;
+        status.dataset.error = 'false';
+        status.textContent = t('画像上をドラッグしてコマを1つ以上指定してください。',
+          'Drag on the image to add at least one panel rectangle.');
+      } else {
+        try {
+          O.buildPanelMap(regions, panel.width, panel.height);
+          status.dataset.error = 'false';
+          status.textContent = t(regions.length + 'コマ指定済み（余白は「ページ共通」）。CLIP・PSD・SVGに反映します。',
+            regions.length + ' panel(s) set (margins go to Shared page). Applies to CLIP, PSD, and SVG.');
+        } catch (error) {
+          panelValid = false;
+          status.dataset.error = 'true';
+          status.textContent = t(error.message, 'A panel is completely covered by another. Adjust the rectangles.');
+        }
+      }
+    } else {
+      status.dataset.error = 'false';
+      status.textContent = '';
+    }
+    if (!savingExport && !$('split-plane').disabled) {
+      $('export').disabled = mode === 'panels' && !panelValid;
+    }
+  }
+
   function openExport(panel, mode, opener) {
     const variant = !panelHasColor(panel) ? 'ink' : state.panels[selection.index] === panel ? selection.variant : 'a';
     exportSelection = { panel, mode, opener, variant };
+    panelDrag = null;
     $('separate').checked=false;
     $('export').disabled=$('split-plane').disabled=false;
     $('split-detail').hidden=true;
     $('split-stats').textContent='';
     $('split-plane').replaceChildren();
     const image = output(panel, mode);
-    $('export-image').replaceChildren(image);
+    setExportPreview(image);
     const formats = mode === 'source' ? ['png']
       : mode === 'ink' && panelHasColor(panel) ? ['png', 'psd', 'svg', 'layered-svg', 'vector-psd']
         : ['png', 'psd', 'svg', 'layered-svg', 'vector-psd', 'json'];
@@ -703,7 +955,7 @@
 
   function renderExportLabels() {
     const { panel, mode } = exportSelection;
-    $('export-image').firstElementChild.setAttribute('aria-label', panelLabel(panel) + ' ' + labelFor(mode));
+    $('export-image').querySelector('canvas')?.setAttribute('aria-label', panelLabel(panel) + ' ' + labelFor(mode));
     $('export-target').textContent = panelLabel(panel);
     $('export-heading').textContent = labelFor(mode);
     $('close-export').textContent = t(selection.view === 'works' ? '← 画像一覧に戻る' : '← 作業画面に戻る');
@@ -723,6 +975,7 @@
     $('split-title').textContent=t('元絵をレイヤー分解','Separate source layers');
     $('split-label').textContent=t('表示する層','Preview layer');
     $('split-note').textContent=t('元絵から線・ベタ・トーン・影を推定します。ペン変更や配色は使いません。','Estimates lines, fills, tones and shadows from the source. Pen and palette edits are ignored.');
+    syncOrganizeControls();
     if ($('separate').checked) {
       $('export-heading').textContent=t('原稿の分解','Source layers');
       $('export-help').textContent=t('表示中の層にかかわらず全層を保存します。影の境界線と元絵は非表示です。主線の編集方式は保存形式によって変わります。','Saves all layers, including hidden shadow guides and source. Ink editing varies by format.');
@@ -784,13 +1037,30 @@
     const view=canvas(width,height);
     pixels(view.getContext('2d'),view,data);
     view.setAttribute('aria-label',field.selectedOptions[0].text);
-    $('export-image').replaceChildren(view);
+    setExportPreview(view);
     const {width:penWidth,corrections,repaired,changed}=split.stats;
     $('split-stats').textContent=t('プレビューの推定線幅 '+penWidth+' px。切れ目補正 '+corrections+' px、色の復元 '+repaired+' px、再合成後の差（8階調超） '+changed+' px。',
       'Preview width '+penWidth+' px · gaps '+corrections+' px · color restored '+repaired+' px · composite difference over 8 levels '+changed+' px.');
   }
 
   $('split-plane').onchange=showSplit;
+  $('export-organize').onchange = () => {
+    try { localStorage.setItem(organizeStorageKey, $('export-organize').value); } catch { /* private browsing */ }
+    writeMessage('export-status', '');
+    syncOrganizeControls();
+  };
+  $('panel-undo').onclick = () => {
+    if (!exportSelection || savingExport) return;
+    exportSelection.panel.panelRegions?.pop();
+    writeMessage('export-status', '');
+    syncOrganizeControls();
+  };
+  $('panel-clear').onclick = () => {
+    if (!exportSelection || savingExport) return;
+    exportSelection.panel.panelRegions = [];
+    writeMessage('export-status', '');
+    syncOrganizeControls();
+  };
   $('separate').onchange=async ()=>{
     const target=exportSelection, {panel,mode,variant}=target;
     const field=$('export-type'), active=$('separate').checked;
@@ -801,7 +1071,7 @@
     $('split-detail').hidden=!active;
     writeMessage('export-status','');
     if(!active) {
-      $('export-image').replaceChildren(output(panel,mode));
+      setExportPreview(output(panel,mode));
       renderExportLabels();
       return;
     }
@@ -822,11 +1092,14 @@
         writeMessage('export-status',error.message);
       }
     } finally {
-      if(exportSelection===target) $('export').disabled=$('split-plane').disabled=false;
+      if(exportSelection===target) {
+        $('split-plane').disabled=false;
+        syncOrganizeControls();
+      }
     }
   };
 
-  function originalExport(panel, mode, type, variant, separate=false, preview=false) {
+  function originalExport(panel, mode, type, variant, separate=false, preview=false, organization=null) {
     return new Promise((resolve, reject) => {
       const worker = new Worker(workerUrl);
       const finish = (callback, value) => {
@@ -847,7 +1120,7 @@
           file: preview?null:originalFile, originalWidth:preview?width:originalWidth,originalHeight:preview?height:originalHeight,
           panel: { width, height, markers, barriers, sourceRoles, palette: sourcePalette },
           roles: panelRoles(panel), threshold: state.threshold, pen: state.pen, strength: state.strength,
-          mode, type, variant });
+          mode, type, variant, organization });
       } catch (error) {
         finish(reject, error);
       }
@@ -856,6 +1129,7 @@
 
   function clearExport() {
     exportSelection = null;
+    panelDrag = null;
     $('export-image').replaceChildren();
   }
 
@@ -868,24 +1142,39 @@
     $('view').querySelector('[data-export-key="' + opener.dataset.exportKey + '"]')?.focus();
   }
 
-  function clipPreviewPayload({ panel, mode, variant }) {
+  function clipPreviewPayload({ panel, mode, variant }, organization) {
     const model = geometry(panel);
     const colorMode = mode === 'ink' ? variant : mode;
     const roles = colorMode === 'ink' ? [] : panelRoles(panel).map(role => ({ ...role, hex: role[colorMode] }));
     const layers = E.makeLayers(styled(model), model.layout, assignedColors(panel, model.layout), roles, 240 * 1024 * 1024 - panel.rgba.byteLength);
-    return E.clipPayload(panel, layers, mode === 'ink');
+    return E.clipPayload(panel, layers, mode === 'ink', organization);
   }
 
   async function saveClip(payload, filename) {
     if (payload.size > 128 * 1024 * 1024) throw new Error(t('CLIP保存の容量上限を超えました。プレビュー寸法か小さい画像を選んでください。',
       'This CLIP exceeds the size limit. Choose Preview size or use a smaller image.'));
-    const response = await fetch('/clip-export', { method: 'POST', body: payload, signal: AbortSignal.timeout(135000) });
+    let response;
+    try {
+      response = await fetch('/clip-export', { method: 'POST', body: payload, signal: AbortSignal.timeout(135000) });
+    } catch (error) {
+      if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+        throw new Error(t(
+          'CLIP保存が時間内（120秒）に終わりませんでした。プレビュー寸法を選ぶか、コマ数を減らす、または「素材別フォルダー」「従来方式」でお試しください。',
+          'CLIP export timed out (120s). Try Preview size, fewer panels, or Material folders / Legacy layout.'
+        ));
+      }
+      throw error;
+    }
     if (!response.ok) {
       const code = await response.text();
       const errors = {
         'clip-setup': ['CLIP保存の準備が必要です。起動ウィンドウを閉じ、インターネットに接続した状態で start_nazori.bat をダブルクリックしてください。', 'Close the launcher, connect to the internet, and double-click start_nazori.bat to prepare CLIP export.'],
         'clip-size': ['CLIP保存の容量上限を超えました。プレビュー寸法か小さい画像を選んでください。', 'This CLIP exceeds the size limit. Choose Preview size or use a smaller image.'],
+        'clip-capacity': ['CLIP保存のレイヤー容量上限を超えています。プレビュー寸法を選ぶか、コマ数や色数を減らす、または「素材別フォルダー」「従来方式」を選んでください。', 'CLIP layer capacity exceeds the limit. Try Preview size, fewer panels or colors, or Material folders / Legacy layout.'],
+        'clip-timeout': ['CLIP保存が時間内（120秒）に終わりませんでした。プレビュー寸法を選ぶか、コマ数を減らす、または「素材別フォルダー」「従来方式」でお試しください。', 'CLIP export timed out (120s). Try Preview size, fewer panels, or Material folders / Legacy layout.'],
         'clip-complex': ['線が複雑すぎるため、プレビュー寸法でお試しください。', 'The ink is too complex. Try Preview size.'],
+        'clip-layers': ['レイヤー数が上限を超えています。コマ数や色数を減らすか、「素材別フォルダー」「従来方式」を選んでください。', 'Layer count exceeds the limit. Reduce panels or colors, or choose Material folders / Legacy layout.'],
+        'clip-panels': ['コマ範囲の設定を確認してください。', 'Check the specified panel rectangles.'],
         'clip-busy': ['別のCLIPを保存中です。終了後にもう一度お試しください。', 'Another CLIP is being saved. Try again when it finishes.'],
       };
       const [ja, en] = errors[code] ?? ['CLIPを作成できませんでした。', 'Could not create the CLIP document.'];
@@ -902,7 +1191,7 @@
     return mode === 'b' ? '-b' : mode === 'ink' && panelHasColor(panel) ? '-ink' : '';
   }
 
-  function savePsd({ panel, mode, variant }, vector) {
+  function savePsd({ panel, mode, variant }, vector, organization) {
     const model = geometry(panel);
     const pen = styled(model);
     const assignments = assignedColors(panel, model.layout);
@@ -913,14 +1202,14 @@
     const rendered = E.paint(pen, model.layout, assignments, colors);
     const { stack, flat, activeLayer } = vector
       ? E.makeVectorPsd(panel, base, rendered,
-        E.vectorContours(pen, 192))
-      : { stack: E.rasterPsdLayers(base, mode === 'ink'), flat: rendered };
+        E.vectorContours(pen, 192), organization, pen, 192)
+      : { stack: E.rasterPsdLayers(base, mode === 'ink', organization), flat: rendered };
     const layers = window.KomaPSD(panel, stack, flat, activeLayer);
     const suffix = vector ? vectorPsdSuffix(panel, mode) : rasterPsdSuffix(panel, mode);
     downloadExport(new Blob(layers, { type: 'image/vnd.adobe.photoshop' }), panel.name + suffix + '.psd');
   }
 
-  function saveVector(format, panel, mode) {
+  function saveVector(format, panel, mode, organization) {
     const model = geometry(panel);
     const { width, height } = panel;
     const pen = styled(model);
@@ -933,7 +1222,7 @@
       const layers = E.makeLayers(pen, model.layout, assignments, roles);
       const xml = layered
         ? window.NazoriSvg.makeLayeredSvg(E, state.pen === 'original' ? panel : pen,
-          state.pen === 'original' ? state.threshold : 192, layers, output(panel, 'source').toDataURL('image/png'), mode !== 'ink')
+          state.pen === 'original' ? state.threshold : 192, layers, output(panel, 'source').toDataURL('image/png'), mode !== 'ink', Infinity, null, organization)
         : E.makeSvg(panel, E.vectorContours(pen, 192), layers);
       const suffix = mode === 'b' ? '-b' : mode === 'ink' && panelHasColor(panel) ? '-ink' : '';
       downloadExport(new Blob([xml], { type: 'image/svg+xml' }), panel.name + suffix + (layered ? '-layers' : '') + '.svg');
@@ -1591,17 +1880,27 @@
     if ($('export-type').selectedOptions[0]?.disabled) return;
     const original = panel.originalFile && $('export-size').value === 'original';
     const separate=$('separate').checked;
+    const targetWidth = original ? panel.originalWidth : panel.width;
+    const targetHeight = original ? panel.originalHeight : panel.height;
+    let organization;
+    try {
+      organization = currentOrganization(panel, targetWidth, targetHeight);
+      if (organization?.mode === 'panels') O.buildPanelMap(organization.panels, targetWidth, targetHeight);
+    } catch (error) {
+      writeMessage('export-status', error.message || 'コマ範囲を確認してください。');
+      return;
+    }
     const precision = clipEnabled && ['svg', 'layered-svg', 'vector-psd'].includes(type);
     if (original || type === 'clip' || separate || precision) {
       savingExport = true;
-      const locked = ['export','separate','split-plane', 'export-type', 'export-size', 'close-export', 'import', 'open-project', 'save-project',
+      const locked = ['export','separate','split-plane', 'export-organize', 'panel-undo', 'panel-clear', 'export-type', 'export-size', 'close-export', 'import', 'open-project', 'save-project',
         'work-screen', 'image-screen'].map($);
       const previous = locked.map(input => input.disabled);
       locked.forEach(input => { input.disabled = true; });
       writeMessage('export-status', precision ? t('中心線と線幅を解析中…', 'Fitting strokes and widths…') : type === 'clip' ? t('CLIPを書き出し中…', 'Writing CLIP…') : separate ? t('分解レイヤーを保存中…','Saving layers…') : '元寸で処理中…');
       try {
         if(separate) {
-          const blob=await originalExport(panel,mode,type,variant,true,!original);
+          const blob=await originalExport(panel,mode,type,variant,true,!original,organization);
           const extension=type==='layered-svg'?'svg':type==='vector-psd'?'psd':type;
           const name=panel.name+'-layers-'+type+(original?'-original':'')+'.'+extension;
           if(type==='clip') await saveClip(blob,name);
@@ -1609,11 +1908,11 @@
           return;
         }
         if (type === 'clip') {
-          const payload = original ? await originalExport(panel, mode, type, variant) : await clipPreviewPayload(target);
+          const payload = original ? await originalExport(panel, mode, type, variant, false, false, organization) : await clipPreviewPayload(target, organization);
           await saveClip(payload, panel.name + rasterPsdSuffix(panel, mode) + (original ? '-original' : '') + '.clip');
           return;
         }
-        const blob = await originalExport(panel, mode, type, variant, false, !original);
+        const blob = await originalExport(panel, mode, type, variant, false, !original, organization);
         const suffix = type === 'vector-psd' ? vectorPsdSuffix(panel, mode) : type === 'psd' ? rasterPsdSuffix(panel, mode)
           : type === 'png' ? '-' + mode : type === 'json' ? '-coordinates'
           : mode === 'b' ? '-b' : (type === 'svg' || type === 'layered-svg') && mode === 'ink' && panelHasColor(panel) ? '-ink' : '';
@@ -1624,12 +1923,13 @@
       } finally {
         savingExport = false;
         locked.forEach((input, i) => { input.disabled = previous[i]; });
+        syncOrganizeControls();
       }
       return;
     }
     try {
-      if (type === 'psd' || type === 'vector-psd') return savePsd(target, type === 'vector-psd');
-      if (type === 'svg' || type === 'layered-svg' || type === 'json') return saveVector(type, panel, mode);
+      if (type === 'psd' || type === 'vector-psd') return savePsd(target, type === 'vector-psd', organization);
+      if (type === 'svg' || type === 'layered-svg' || type === 'json') return saveVector(type, panel, mode, organization);
       output(panel, mode).toBlob(blob => {
         if (blob) {
           if (exportSelection === target) downloadExport(blob, panel.name + '-' + mode + '.png');
@@ -1639,7 +1939,7 @@
         }
       }, 'image/png');
     } catch (error) {
-      writeMessage('export-status', 'ファイルを作成できませんでした。もう一度お試しください。');
+      writeMessage('export-status', error.message || 'ファイルを作成できませんでした。もう一度お試しください。');
       console.error(error);
     }
   };

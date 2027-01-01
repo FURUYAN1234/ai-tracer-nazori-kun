@@ -1,6 +1,22 @@
-# AI Tracer Nazori-kun v1.3.0 Technical Report
+# AI Tracer Nazori-kun v1.3.1 Technical Report
 
-December 26, 2026 · FURU
+FURU · v1.3.0 edition dated December 26, 2026
+
+## v1.3.1 · Layers by material or panel
+
+In the image preview choose a layered format, select the panel layout and drag over the image in reading order. This works for PSD, variable-width SVG and Windows CLIP. For outline SVG, enable original-image separation first.
+
+Saved layers can be organized into folders **by material** or **by comic panel**. The previous layout remains available. Organization runs on your device; artwork is not uploaded.
+
+- **By material**: line art, solids and screentones, fills and shadows, and guides. Colors of a normal trace go to a color-fill folder. Folders with nothing in them are omitted.
+- **By panel**: mark 1 to 12 rectangles. Each numbered panel folder is further organized by material. Raster and outline lines are cut at panel edges, while a fitted pen stroke that crosses panels stays whole. Such strokes, and content outside every rectangle, go to the page-common folder (「ページ共通」).
+- Raster layers are cut at rectangle edges. Where rectangles overlap, the smaller one takes the area. A rectangle left with no area of its own is rejected.
+- The original artwork and paper stay whole.
+- Panels are not detected automatically. Material classification includes estimates, so check the layers after saving.
+
+Each pixel carries one panel number, or zero outside all rectangles. Numbers are written from the largest rectangle to the smallest, so an inset panel owns the overlap. A pen stroke belongs to a panel if the full stroke, including its width and antialiased edge, fits within that panel. Strokes touching a boundary stay in the page-common folder so neighboring fills cannot cover their edges. PSD vector-mask coordinates of cropped layers remain relative to the whole document. Limits are 32 million pixels for panel splitting, 600 PSD layers, 400 CLIP layers and 240 MiB of layer pixel data. Windows CLIP export accepts images of up to 16 million pixels. Organized raster regions are limited to 80 million pixels and 2,000 tiles in total. If the export exceeds capacity or times out, use preview size or reduce the number of panels or colors.
+
+The measurements below are records from earlier versions and do not evaluate the v1.3.1 layouts.
 
 ## v1.3.0 · Shared stroke fitting / SVG・PSDとCLIPの線を揃える
 
