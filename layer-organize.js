@@ -418,11 +418,11 @@
     if (paperLayer) stack.push(paperLayer);
 
     if (stack.length > MAX_PSD_LAYERS) {
-      throw new Error('レイヤー数が上限（' + MAX_PSD_LAYERS + '）を超えています。コマ数や色数を減らすか、従来方式を選んでください。');
+      throw new Error('レイヤー数が上限（' + MAX_PSD_LAYERS + '）を超えています。コマ数や色数を減らすか、「フォルダー分けなし」を選んでください。');
     }
     const totalBytes = stack.reduce((sum, l) => sum + (l.pixels?.byteLength || 0), 0);
     if (totalBytes > MAX_LAYER_BYTES) {
-      throw new Error('保存レイヤーの容量上限です。プレビュー寸法か従来方式を選んでください。');
+      throw new Error('保存レイヤーの容量上限です。プレビュー寸法か「フォルダー分けなし」を選んでください。');
     }
     let activeLayer = stack.findIndex(layer => layer.penContours);
     if (activeLayer < 0) activeLayer = stack.findIndex(layer => !layer.divider);
@@ -445,10 +445,10 @@
       // paper + source + material folders + pen vector + optional residual + middle layers
       const projected = 2 + groups.size + 1 + middle.length;
       if (projected > MAX_CLIP_LAYERS) {
-        throw new Error('レイヤー数が上限（' + MAX_CLIP_LAYERS + '）を超えています。色数を減らすか、従来方式を選んでください。 / Layer count exceeds limit.');
+        throw new Error('レイヤー数が上限（' + MAX_CLIP_LAYERS + '）を超えています。色数を減らすか、「フォルダー分けなし」を選んでください。 / Layer count exceeds limit. Choose No folders or fewer colors.');
       }
       if (rasterPixels > MAX_CLIP_RASTER_PIXELS) {
-        throw new Error('CLIP保存のレイヤー容量上限を超えています。プレビュー寸法を選ぶか、従来方式を選んでください。 / CLIP layer capacity exceeds limit.');
+        throw new Error('CLIP保存のレイヤー容量上限を超えています。プレビュー寸法を選ぶか、「フォルダー分けなし」を選んでください。 / CLIP layer capacity exceeds limit. Choose Preview size or No folders.');
       }
       return;
     }
@@ -501,10 +501,10 @@
       layerCount += 1 + groups.size + (groups.has('lines') ? 1 : 0);
     }
     if (layerCount > MAX_CLIP_LAYERS) {
-      throw new Error('レイヤー数が上限（' + MAX_CLIP_LAYERS + '）を超えています。コマ数や色数を減らすか、「素材別フォルダー」「従来方式」を選んでください。 / Layer count exceeds limit.');
+      throw new Error('レイヤー数が上限（' + MAX_CLIP_LAYERS + '）を超えています。コマ数や色数を減らすか、「素材別フォルダー」「フォルダー分けなし」を選んでください。 / Layer count exceeds limit.');
     }
     if (rasterPixels > MAX_CLIP_RASTER_PIXELS) {
-      throw new Error('CLIP保存のレイヤー容量上限を超えています。プレビュー寸法を選ぶか、コマ数や色数を減らす、または「素材別フォルダー」「従来方式」を選んでください。 / CLIP layer capacity exceeds limit.');
+      throw new Error('CLIP保存のレイヤー容量上限を超えています。プレビュー寸法を選ぶか、コマ数や色数を減らす、または「素材別フォルダー」「フォルダー分けなし」を選んでください。 / CLIP layer capacity exceeds limit.');
     }
   }
 

@@ -8,20 +8,20 @@
 <script>if(window.top===window.self){document.getElementById('app-frame-guard').remove();}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AIトレーサー なぞり君</title>
-  <link rel="stylesheet" href="style.css?v=a2ab4634f777">
-  <script defer src="contour-fit.js?v=1.3.1"></script>
-  <script defer src="engine.js?v=1.3.1"></script>
-  <script defer src="layer-organize.js?v=1.3.1"></script>
-  <script defer src="separation.js?v=1.3.1"></script>
-  <script defer src="layered-svg.js?v=1.3.1"></script>
+  <link rel="stylesheet" href="style.css?v=3fd2f31512d0">
+  <script defer src="contour-fit.js?v=1.3.2"></script>
+  <script defer src="engine.js?v=1.3.2"></script>
+  <script defer src="layer-organize.js?v=1.3.2"></script>
+  <script defer src="separation.js?v=1.3.2"></script>
+  <script defer src="layered-svg.js?v=1.3.2"></script>
   <script defer src="psd.js?v=a4eb55a0c784"></script>
   <script defer src="raster-source.js"></script>
-  <script defer src="locale.js?v=faac1bbb891e"></script>
-  <script defer src="app.js?v=1.3.1"></script>
+  <script defer src="locale.js?v=da8cc87406cd"></script>
+  <script defer src="app.js?v=1.3.2"></script>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><strong>AIトレーサー なぞり君</strong><span class="version">v1.3.1</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><strong>AIトレーサー なぞり君</strong><span class="version">v1.3.2</span></div>
     <button id="import" class="ink-button" type="button">画像を取り込む</button>
     <div class="toolbar">
       <small id="project-saves">原稿・配色・ペン設定を保存して、続きから開けます。</small>
@@ -143,16 +143,25 @@
                 <p class="hint" id="split-stats" role="status"></p>
               </div>
             </section>
+            <p id="organize-entry-hint" class="hint organize-entry-hint" hidden></p>
             <section id="organize-controls" hidden>
               <label for="export-organize" id="organize-label">レイヤーの整理方法</label>
               <select id="export-organize" aria-describedby="organize-note">
-                <option value="materials">素材別フォルダー（推奨）</option>
+                <option value="materials">素材別フォルダー（初期設定）</option>
                 <option value="panels">コマ別＋素材別フォルダー（漫画）</option>
-                <option value="legacy">従来方式（そのまま）</option>
+                <option value="legacy">フォルダー分けなし（そのまま並べる）</option>
               </select>
               <p class="hint" id="organize-note"></p>
+              <div id="organize-preview" class="organize-preview" aria-live="polite">
+                <strong id="organize-preview-title">保存時のフォルダー構成</strong>
+                <ul id="organize-preview-list" class="organize-preview-list"></ul>
+              </div>
               <div id="panel-controls" hidden>
-                <p class="hint" id="panel-hint">画像上をドラッグしてコマの矩形を追加します（最大12コマ）。枠外の余白は「ページ共通」にまとまります。</p>
+                <ol id="panel-steps" class="panel-steps">
+                  <li>画像上を読み順にドラッグしてコマを追加（1〜12個）</li>
+                  <li>一覧の「↑」「↓」で順序変更、「×」で削除。「1つ戻す」「すべて消去」で取り消し（ドラッグ中は Esc で中断）</li>
+                  <li>必要に応じて下の「保存形式」を選び、「保存」を押すとコマ別フォルダーと「ページ共通」に分けて保存します</li>
+                </ol>
                 <ul id="panel-list" class="panel-list" aria-label="指定したコマ一覧"></ul>
                 <div class="panel-actions">
                   <button id="panel-undo" type="button">1つ戻す</button>

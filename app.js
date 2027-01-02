@@ -623,7 +623,7 @@
         }
         panelRegions = panel.panelRegions.map(({ x, y, width: w, height: h }) => ({ x, y, width: w, height: h }));
       }
-      panels.push({ name: panel.name, markers: panel.markers, sourceRoles, barriers: panel.barriers, panelRegions, traced: panel.traced !== false, ...drawing });
+      panels.push({ name: panel.name, markers: panel.markers, sourceRoles, barriers: panel.barriers, panelRegions, panelHistory: [], traced: panel.traced !== false, ...drawing });
     }
     const strength = Number.isInteger(data.strength) && data.strength >= 0 && data.strength <= 100 ? data.strength : 100;
     return { name: data.name, threshold: data.threshold, pen: styles.includes(data.pen) ? data.pen : 'g', strength,
@@ -705,6 +705,7 @@
   }
 
   function setExportPreview(canvasElement) {
+    panelDrag = null;
     const wrap = document.createElement('div');
     wrap.className = 'export-canvas-wrap';
     const overlay = document.createElementNS(svgNs, 'svg');
@@ -716,6 +717,17 @@
     wrap.append(canvasElement, overlay);
     $('export-image').replaceChildren(wrap);
     renderPanelOverlay();
+  }
+
+  function pushPanelHistory(panel) {
+    if (!panel) return;
+    panel.panelHistory ??= [];
+    panel.panelHistory.push((panel.panelRegions || []).map(rect => ({ ...rect })));
+    if (panel.panelHistory.length > 50) panel.panelHistory.shift();
+  }
+
+  function isAnalyzingSplit() {
+    return Boolean($('separate').checked && exportSelection?.splitPromise && !exportSelection?.split);
   }
 
   function attachPanelOverlay(overlay) {
@@ -736,6 +748,11 @@
     });
     overlay.addEventListener('pointermove', event => {
       if (!panelDrag || panelDrag.id !== event.pointerId) return;
+      if (event.pointerType === 'mouse' && !(event.buttons & 1)) {
+        panelDrag = null;
+        syncOrganizeControls();
+        return;
+      }
       panelDrag.end = pointerPoint(event);
       renderPanelOverlay();
     });
@@ -753,6 +770,7 @@
             writeMessage('export-status', 'コマは最大' + O.MAX_PANELS + '個まで指定できます。',
               'Up to ' + O.MAX_PANELS + ' panels can be specified.');
           } else {
+            pushPanelHistory(panel);
             panel.panelRegions.push({ x, y, width: w, height: h });
             writeMessage('export-status', '');
           }
@@ -763,6 +781,12 @@
     overlay.addEventListener('pointerup', finishDrag);
     overlay.addEventListener('pointercancel', finishDrag);
   }
+
+  window.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !panelDrag) return;
+    panelDrag = null;
+    syncOrganizeControls();
+  });
 
   function renderPanelOverlay() {
     const overlay = $('export-image').querySelector('.panel-overlay');
@@ -820,28 +844,128 @@
     overlay.replaceChildren(...nodes);
   }
 
+  function renderOrganizePreview(mode, format, separate) {
+    const { panel, mode: exportMode, split } = exportSelection;
+    const title = $('organize-preview-title');
+    const list = $('organize-preview-list');
+    const hasPaper = format === 'psd' || format === 'vector-psd' || format === 'clip';
+    const hasOriginal = separate || format !== 'psd';
+    const bottomText = hasOriginal && hasPaper
+      ? t('元絵（非表示）・用紙（分割せず1枚のまま）', 'Original (hidden) and Paper (kept whole)')
+      : hasPaper
+        ? t('用紙（分割せず1枚のまま・通常トレスのラスターPSDに元絵は含みません）', 'Paper (kept whole; normal-trace raster PSD does not embed the original)')
+        : t('元絵（非表示・分割せず1枚のまま）', 'Original (hidden, kept whole)');
+    const items = [];
+    const pushItem = (text, muted = false) => {
+      const li = document.createElement('li');
+      if (muted) li.dataset.muted = 'true';
+      li.textContent = text;
+      items.push(li);
+    };
+
+    const materialLines = () => {
+      if (separate) {
+        if (split?.layers?.length) {
+          const buckets = { lines: [], tones: [], fills: [], guides: [] };
+          for (const layer of split.layers) {
+            if (!layer.id) continue;
+            const key = O.materialKey(layer, true);
+            buckets[key].push(layer);
+          }
+          const lines = [];
+          for (const key of O.MATERIAL_ORDER) {
+            if (!buckets[key].length) continue;
+            const sorted = O.sortSeparationTopToBottom(buckets[key]);
+            const meta = O.materialMeta(key, true);
+            const suffix = key === 'guides' ? t('（非表示）', ' (hidden)') : '';
+            lines.push(t(meta.label, meta.name) + suffix + t('：', ': ') + sorted.map(layer => t(layer.label, layer.name)).join(t('・', ', ')));
+          }
+          return lines;
+        }
+        return [
+          t('線画・ベタ・トーン・塗り・影・ガイド（検出した層のみ作成）',
+            'Line art, Tones, Fills and shadows, Guides (created only when detected)'),
+        ];
+      }
+      const hasColor = panelHasColor(panel) && (exportMode !== 'ink' || format === 'psd' || format === 'clip');
+      const lines = [t('線画：ペン線', 'Line art: pen ink')];
+      if (hasColor) {
+        const hiddenNote = exportMode === 'ink' ? t('（非表示）', ' (hidden)') : '';
+        lines.push(t('塗り（色別）', 'Color fills') + hiddenNote + t('：色ごとのレイヤー', ': separate color layers'));
+      }
+      return lines;
+    };
+
+    if (mode === 'materials') {
+      title.textContent = t('保存時のフォルダー構成（素材別）', 'Saved folder structure (by material)');
+      for (const line of materialLines()) pushItem('📁 ' + line);
+      pushItem(bottomText, true);
+    } else if (mode === 'panels') {
+      title.textContent = t('保存時のフォルダー構成（コマ別＋素材別）', 'Saved folder structure (by panel + material)');
+      const count = (panel.panelRegions || []).length;
+      pushItem('📁 ' + t('ページ共通：枠外の余白・コマをまたぐペン線', 'Shared page: margins and cross-panel pen strokes'));
+      const panelRange = count > 1
+        ? t('01コマ目〜' + O.panelName(count) + '（各コマ内を素材別に整理）',
+          'Panel 01–' + O.panelAsciiName(count) + ' (material folders inside each)')
+        : count === 1
+          ? t('01コマ目（コマ内を素材別に整理）', 'Panel 01 (material folders inside)')
+          : t('01コマ目〜（画像上をドラッグして追加）', 'Panel 01… (drag on the image to add)');
+      pushItem('📁 ' + panelRange);
+      const summaryNames = separate
+        ? t('各コマ内：線画 / ベタ・トーン / 塗り・影 / ガイド（該当分のみ）',
+          'Inside each panel: Line art / Tones / Fills & shadows / Guides (non-empty only)')
+        : t('各コマ内：線画 / 塗り（色別）（該当分のみ）',
+          'Inside each panel: Line art / Color fills (non-empty only)');
+      pushItem('└ ' + summaryNames, true);
+      pushItem(bottomText, true);
+    } else {
+      title.textContent = t('保存時のレイヤー構成（フォルダー分けなし）', 'Saved layer structure (no folders)');
+      const keepsPsdColorFolder = !separate && (format === 'psd' || format === 'vector-psd')
+        && panelHasColor(panel) && (exportMode !== 'ink' || format === 'psd');
+      pushItem(separate
+        ? t('素材別・コマ別フォルダーを作らず、分解した各レイヤーをそのまま縦に並べます。',
+          'Saves all separated layers in a flat stack without material or panel folders.')
+        : keepsPsdColorFolder
+          ? t('素材別・コマ別フォルダーは作らず、ペン線と「塗り（色別）」フォルダーをそのまま保存します。',
+            'Saves without material or panel folders; color layers remain inside the Color fills folder for PSD compatibility.')
+          : t('素材別・コマ別フォルダーを作らず、ペン線と色レイヤーをそのまま並べて保存します。',
+            'Saves pen ink and color layers directly without material or panel folders.'));
+      pushItem(bottomText, true);
+    }
+    list.replaceChildren(...items);
+  }
+
   function syncOrganizeControls() {
     if (!exportSelection) return;
-    const { panel } = exportSelection;
+    const { panel, mode: exportMode } = exportSelection;
     const format = $('export-type').value;
     const separate = $('separate').checked;
     const supported = supportsOrganize(format, separate);
+    const entryHint = $('organize-entry-hint');
     $('organize-controls').hidden = !supported;
+    entryHint.hidden = supported;
     if (!supported) {
+      entryHint.textContent = exportMode === 'source' && !separate
+        ? t('素材別・コマ別にレイヤー整理して保存するには、上の「元絵をレイヤー分解」をオンにして PSD・可変幅SVG・輪郭SVG' + (clipEnabled ? '・CLIP' : '') + ' を選びます。',
+          'To save organized material or panel layers from the original, enable Separate source layers above and choose PSD, variable-width SVG, outline SVG' + (clipEnabled ? ', or CLIP' : '') + '.')
+        : t('素材別・コマ別にレイヤー整理して保存するには、下の「保存形式」で PSD・SVG（可変幅・筆圧風）' + (clipEnabled ? '・CLIP' : '') + ' を選びます（初期設定の素材別フォルダーのまま保存できます）。',
+          'To organize layers by material or panel, choose PSD, SVG (variable width)' + (clipEnabled ? ', or CLIP' : '') + ' under File format below (Material folders is selected by default).');
       $('panel-controls').hidden = true;
       renderPanelOverlay();
-      if (!savingExport && !$('split-plane').disabled) $('export').disabled = false;
+      if (!savingExport && !isAnalyzingSplit()) $('export').disabled = false;
       return;
     }
     const mode = $('export-organize').value;
     const note = mode === 'materials'
-      ? t('線画・ベタ/トーン・塗り/影・ガイドの素材別フォルダーに整理します。',
-        'Groups layers into Line art, Tones, Fills/Shadows, and Guides folders.')
+      ? t('1枚絵やイラストはこの初期設定のままで「保存」できます。漫画をコマ別に分けたいときだけ「コマ別＋素材別フォルダー（漫画）」へ切り替えます。',
+        'Keep this default for illustrations or single images, then select Save. Switch to Panels + material folders only when splitting a manga page by panel.')
       : mode === 'panels'
-        ? t('指定したコマ別フォルダーの中で素材別に整理します。枠外やコマをまたぐペン線は「ページ共通」に収まります。',
-          'Organizes layers by panel folder and material subfolders. Margins and cross-panel strokes go into Shared page.')
-        : t('これまでの標準構成のまま保存します。', 'Saves using the original layer layout.');
+        ? t('漫画ページをコマごとに直したいときに選びます。枠外やコマをまたぐペン線は「ページ共通」にまとまります。',
+          'Use this for manga pages you want to edit per panel. Margins and cross-panel pen strokes go into Shared page.')
+        : t('素材別・コマ別の整理フォルダーを作らずに保存します（通常トレスのカラーPSDでは「塗り（色別）」フォルダーが残ります）。レイヤー数や容量の上限に近いときにも選べます。',
+          'Saves without material or panel folders (normal-trace color PSDs keep the Color fills folder). Also useful when approaching layer-count or size limits.');
     $('organize-note').textContent = note;
+    renderOrganizePreview(mode, format, separate);
     $('panel-controls').hidden = mode !== 'panels';
     renderPanelOverlay();
     const list = $('panel-list');
@@ -849,7 +973,7 @@
     let panelValid = true;
     if (mode === 'panels') {
       const regions = panel.panelRegions || [];
-      $('panel-undo').disabled = savingExport || !regions.length;
+      $('panel-undo').disabled = savingExport || !(panel.panelHistory?.length);
       $('panel-clear').disabled = savingExport || !regions.length;
       list.replaceChildren(...regions.map((rect, index) => {
         const item = document.createElement('li');
@@ -868,6 +992,7 @@
         moveUp.disabled = savingExport || index === 0;
         moveUp.setAttribute('aria-label', t((index + 1) + 'コマ目を前へ移動', 'Move panel ' + (index + 1) + ' up'));
         moveUp.onclick = () => {
+          pushPanelHistory(panel);
           [regions[index - 1], regions[index]] = [regions[index], regions[index - 1]];
           syncOrganizeControls();
         };
@@ -877,6 +1002,7 @@
         moveDown.disabled = savingExport || index === regions.length - 1;
         moveDown.setAttribute('aria-label', t((index + 1) + 'コマ目を後ろへ移動', 'Move panel ' + (index + 1) + ' down'));
         moveDown.onclick = () => {
+          pushPanelHistory(panel);
           [regions[index + 1], regions[index]] = [regions[index], regions[index + 1]];
           syncOrganizeControls();
         };
@@ -886,6 +1012,7 @@
         remove.disabled = savingExport;
         remove.setAttribute('aria-label', t((index + 1) + 'コマ目を削除', 'Delete panel ' + (index + 1)));
         remove.onclick = () => {
+          pushPanelHistory(panel);
           regions.splice(index, 1);
           syncOrganizeControls();
         };
@@ -896,14 +1023,14 @@
       if (!regions.length) {
         panelValid = false;
         status.dataset.error = 'false';
-        status.textContent = t('画像上をドラッグしてコマを1つ以上指定してください。',
-          'Drag on the image to add at least one panel rectangle.');
+        status.textContent = t('画像上をドラッグしてコマを1つ以上囲むと「保存」を押せます。',
+          'Drag on the image to draw at least one panel box to enable Save.');
       } else {
         try {
           O.buildPanelMap(regions, panel.width, panel.height);
           status.dataset.error = 'false';
-          status.textContent = t(regions.length + 'コマ指定済み（余白は「ページ共通」）。CLIP・PSD・SVGに反映します。',
-            regions.length + ' panel(s) set (margins go to Shared page). Applies to CLIP, PSD, and SVG.');
+          status.textContent = t(regions.length + 'コマ指定済み（余白は「ページ共通」）。下の「保存」でCLIP・PSD・SVGに反映します。',
+            regions.length + ' panel(s) set (margins go to Shared page). Select Save below to export.');
         } catch (error) {
           panelValid = false;
           status.dataset.error = 'true';
@@ -914,12 +1041,13 @@
       status.dataset.error = 'false';
       status.textContent = '';
     }
-    if (!savingExport && !$('split-plane').disabled) {
-      $('export').disabled = mode === 'panels' && !panelValid;
+    if (!savingExport) {
+      $('export').disabled = isAnalyzingSplit() || (mode === 'panels' && !panelValid);
     }
   }
 
   function openExport(panel, mode, opener) {
+    if (exportSelection?.splitAbort) exportSelection.splitAbort.abort();
     const variant = !panelHasColor(panel) ? 'ink' : state.panels[selection.index] === panel ? selection.variant : 'a';
     exportSelection = { panel, mode, opener, variant };
     panelDrag = null;
@@ -956,6 +1084,7 @@
   function renderExportLabels() {
     const { panel, mode } = exportSelection;
     $('export-image').querySelector('canvas')?.setAttribute('aria-label', panelLabel(panel) + ' ' + labelFor(mode));
+    $('export-image').querySelector('.panel-overlay')?.setAttribute('aria-label', t('画像上をドラッグしてコマの矩形を指定', 'Drag on the image to draw panel rectangles'));
     $('export-target').textContent = panelLabel(panel);
     $('export-heading').textContent = labelFor(mode);
     $('close-export').textContent = t(selection.view === 'works' ? '← 画像一覧に戻る' : '← 作業画面に戻る');
@@ -980,6 +1109,7 @@
       $('export-heading').textContent=t('原稿の分解','Source layers');
       $('export-help').textContent=t('表示中の層にかかわらず全層を保存します。影の境界線と元絵は非表示です。主線の編集方式は保存形式によって変わります。','Saves all layers, including hidden shadow guides and source. Ink editing varies by format.');
       if(exportSelection.split) showSplit();
+      else if(exportSelection.splitPromise) $('split-stats').textContent=t('原稿を解析中…','Analyzing the source…');
       return;
     }
     if (format === 'clip') {
@@ -1016,8 +1146,13 @@
         : t('選んだ配色と線の太細を、塗りと輪郭のパスで保存します。', 'Saves the selected colors and the thick and thin parts of each line as filled paths.');
       return;
     }
-    $('export-help').textContent = t(mode === 'source' ? '元絵は PNG で保存できます。'
-      : mode === 'ink' && panelHasColor(panel) ? '座標JSONは配色 A または B の画像から保存できます。' : '');
+    $('export-help').textContent = mode === 'source'
+      ? t('元絵は PNG で保存できます。')
+      : format === 'png'
+        ? t('完成画像を1枚のPNGとして保存します。', 'Saves the finished image as a single PNG.')
+        : mode === 'ink' && panelHasColor(panel)
+          ? t('座標JSONは配色 A または B の画像から保存できます。')
+          : '';
   }
 
   function dimensions(width, height) {
@@ -1041,6 +1176,7 @@
     const {width:penWidth,corrections,repaired,changed}=split.stats;
     $('split-stats').textContent=t('プレビューの推定線幅 '+penWidth+' px。切れ目補正 '+corrections+' px、色の復元 '+repaired+' px、再合成後の差（8階調超） '+changed+' px。',
       'Preview width '+penWidth+' px · gaps '+corrections+' px · color restored '+repaired+' px · composite difference over 8 levels '+changed+' px.');
+    syncOrganizeControls();
   }
 
   $('split-plane').onchange=showSplit;
@@ -1050,13 +1186,14 @@
     syncOrganizeControls();
   };
   $('panel-undo').onclick = () => {
-    if (!exportSelection || savingExport) return;
-    exportSelection.panel.panelRegions?.pop();
+    if (!exportSelection || savingExport || !exportSelection.panel.panelHistory?.length) return;
+    exportSelection.panel.panelRegions = exportSelection.panel.panelHistory.pop();
     writeMessage('export-status', '');
     syncOrganizeControls();
   };
   $('panel-clear').onclick = () => {
-    if (!exportSelection || savingExport) return;
+    if (!exportSelection || savingExport || !(exportSelection.panel.panelRegions?.length)) return;
+    pushPanelHistory(exportSelection.panel);
     exportSelection.panel.panelRegions = [];
     writeMessage('export-status', '');
     syncOrganizeControls();
@@ -1071,42 +1208,70 @@
     $('split-detail').hidden=!active;
     writeMessage('export-status','');
     if(!active) {
+      $('split-plane').disabled=false;
       setExportPreview(output(panel,mode));
       renderExportLabels();
       return;
     }
-    renderExportLabels();
-    if(target.split) return;
+    if(target.split) {
+      $('split-plane').disabled=false;
+      renderExportLabels();
+      return;
+    }
+    if(target.splitPromise) {
+      $('export').disabled=$('split-plane').disabled=true;
+      renderExportLabels();
+      return;
+    }
+    const abortController=new AbortController();
+    target.splitAbort=abortController;
+    const job=originalExport(panel,mode,'preview',variant,true,true,null,abortController.signal);
+    target.splitPromise=job;
     $('split-stats').textContent=t('原稿を解析中…','Analyzing the source…');
     $('export').disabled=$('split-plane').disabled=true;
+    renderExportLabels();
     try {
-      const split=await originalExport(panel,mode,'preview',variant,true,true);
-      if(exportSelection===target) {
+      const split=await job;
+      if(exportSelection===target && target.splitPromise===job) {
         target.split=split;
+        target.splitPromise=null;
+        target.splitAbort=null;
+        $('split-plane').disabled=false;
         if($('separate').checked) showSplit();
+        else syncOrganizeControls();
       }
     } catch(error) {
-      if(exportSelection===target) {
-        $('separate').checked=false;
-        $('separate').onchange();
-        writeMessage('export-status',error.message);
-      }
-    } finally {
-      if(exportSelection===target) {
+      if(exportSelection===target && target.splitPromise===job) {
+        target.splitPromise=null;
+        target.splitAbort=null;
         $('split-plane').disabled=false;
-        syncOrganizeControls();
+        if(error?.name!=='AbortError' && $('separate').checked) {
+          $('separate').checked=false;
+          $('separate').onchange();
+          const [ja, en] = formatExportError(error?.message, exportErrorContext(panel, field.value, true, false));
+          writeMessage('export-status', ja, en);
+        } else {
+          syncOrganizeControls();
+        }
       }
     }
   };
 
-  function originalExport(panel, mode, type, variant, separate=false, preview=false, organization=null) {
+  function originalExport(panel, mode, type, variant, separate=false, preview=false, organization=null, signal=null) {
     return new Promise((resolve, reject) => {
+      if (signal?.aborted) return reject(new DOMException('Aborted', 'AbortError'));
       const worker = new Worker(workerUrl);
+      let settled = false;
+      const onAbort = () => finish(reject, new DOMException('Aborted', 'AbortError'));
       const finish = (callback, value) => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timeout);
+        signal?.removeEventListener('abort', onAbort);
         worker.terminate();
         callback(value);
       };
+      signal?.addEventListener('abort', onAbort, { once: true });
       const timeout = setTimeout(() => finish(reject, new Error('保存が時間内に終わりませんでした。プレビュー寸法でお試しください。')), clipEnabled ? 180000 : 120000);
       worker.onmessage = ({ data }) => data.result ? finish(resolve, data.result) : data.blob
         ? finish(resolve, data.blob)
@@ -1128,6 +1293,7 @@
   }
 
   function clearExport() {
+    if (exportSelection?.splitAbort) exportSelection.splitAbort.abort();
     exportSelection = null;
     panelDrag = null;
     $('export-image').replaceChildren();
@@ -1150,35 +1316,169 @@
     return E.clipPayload(panel, layers, mode === 'ink', organization);
   }
 
+  function exportErrorContext(panel, type, separate, original) {
+    const canSwitchToPreview = Boolean(original && panel?.originalFile);
+    const organizeMode = supportsOrganize(type, separate) ? $('export-organize').value : null;
+    return { canSwitchToPreview, organizeMode, type, separate };
+  }
+
+  function joinChoices(items, ja) {
+    if (!items.length) return '';
+    if (ja) return items.length === 1 ? items[0] : items.slice(0, -1).join('・') + 'または' + items.at(-1);
+    if (items.length === 1) return items[0];
+    if (items.length === 2) return items[0] + ' or ' + items[1];
+    return items.slice(0, -1).join(', ') + ', or ' + items.at(-1);
+  }
+
+  function formatExportError(rawMessage, ctx = {}) {
+    const message = String(rawMessage || '');
+    const { canSwitchToPreview = false, organizeMode = null, type = '', separate = false } = ctx;
+    const altJa = [];
+    const altEn = [];
+    if (canSwitchToPreview) {
+      altJa.push('「プレビュー寸法」');
+      altEn.push('Preview size');
+    }
+    if (organizeMode === 'panels') {
+      altJa.push('「素材別フォルダー」');
+      altEn.push('Material folders');
+    }
+    if (organizeMode && organizeMode !== 'legacy') {
+      altJa.push('「フォルダー分けなし」');
+      altEn.push('No folders');
+    }
+    if (type === 'vector-psd') {
+      altJa.push('「PSD（ラスターのペン線）」');
+      altEn.push('PSD (raster ink)');
+    }
+
+    const panelTrimJa = organizeMode === 'panels' ? 'コマ別のまま保存するには、コマ数を減らすか、コマ枠を広げて余白を減らしてください。' : '';
+    const panelTrimEn = organizeMode === 'panels' ? ', or reduce panels / widen panel boxes to reduce margins.' : '.';
+    const pickText = (jaHead, enHead, { includePanels = true, fallbackSmall = false } = {}) => {
+      const jaList = [...altJa];
+      const enList = [...altEn];
+      if (!jaList.length || (fallbackSmall && !canSwitchToPreview && organizeMode !== 'panels')) {
+        jaList.push('小さい画像');
+        enList.push('a smaller image');
+      }
+
+      const tailEn = includePanels ? panelTrimEn : '.';
+      return [
+        jaHead + joinChoices(jaList, true) + 'を選んでください。' + (includePanels ? panelTrimJa : ''),
+        enHead + 'Choose ' + joinChoices(enList, false) + tailEn,
+      ];
+    };
+
+    if (message.includes('保存レイヤーの容量上限')) {
+      return pickText('保存レイヤーの容量上限（240 MiB）を超えました。', 'Saved layer data exceeds the 240 MiB limit. ', { fallbackSmall: true });
+    }
+    if (message.includes('レイヤー数が上限')) {
+      const countMatch = message.match(/（(\d+)）/);
+      const suffixJa = countMatch ? '（' + countMatch[1] + '）' : '';
+      const suffixEn = countMatch ? ' (' + countMatch[1] + ')' : '';
+      return pickText('レイヤー数が上限' + suffixJa + 'を超えました。', 'Layer count exceeds the limit' + suffixEn + '. ', { fallbackSmall: true });
+    }
+    if (message.includes('CLIP保存のレイヤー容量上限')) {
+      return pickText('CLIP保存のレイヤー容量上限を超えています。', 'CLIP layer capacity exceeds the limit. ', { fallbackSmall: true });
+    }
+    if (message.includes('CLIP保存が時間内') || message.includes('CLIP export timed out')) {
+      return pickText('CLIP保存が時間内（120秒）に終わりませんでした。', 'CLIP export timed out (120s). ', { fallbackSmall: true });
+    }
+    if (message.includes('CLIP保存の容量上限') || message.includes('Use Preview size for CLIP export')) {
+      return canSwitchToPreview
+        ? ['CLIP保存の容量上限を超えました。「プレビュー寸法」か小さい画像を選んでください。', 'This CLIP exceeds the size limit. Choose Preview size or use a smaller image.']
+        : ['CLIP保存の容量上限を超えました。小さい画像を選ぶか、PSDなど別の保存形式でお試しください。', 'This CLIP exceeds the size limit. Use a smaller image or try another format such as PSD.'];
+    }
+    if (message.includes('線が複雑すぎ') || message.includes('Ink too complex') || message.includes('線が複雑なため')) {
+      return canSwitchToPreview
+        ? ['線が複雑なため、「プレビュー寸法」でお試しください。', 'The ink is too complex. Try Preview size.']
+        : type === 'vector-psd' || type === 'layered-svg'
+          ? ['線が複雑なため処理上限を超えました。「PSD（ラスターのペン線）」や「PNG」、または小さい画像でお試しください。', 'The ink exceeds the complexity limit. Try PSD (raster ink), PNG, or a smaller image.']
+          : ['線が複雑なため処理上限を超えました。小さい画像や「PNG」でお試しください。', 'The ink exceeds the complexity limit. Try a smaller image or PNG.'];
+    }
+    if (message.includes('塗り分けが複雑なため')) {
+      return canSwitchToPreview
+        ? ['塗り分けが複雑なため、「プレビュー寸法」で保存してください。', 'The color regions are too complex. Save at preview size.']
+        : ['塗り分けが複雑で上限を超えました。「PSD（ラスターのペン線）」や「PNG」、または「元絵をレイヤー分解」でお試しください。', 'The color regions exceed the processing limit. Try PSD (raster ink), PNG, or Separate source layers.'];
+    }
+    if (message.includes('輪郭が複雑なため')) {
+      return canSwitchToPreview
+        ? ['輪郭が複雑なため、「プレビュー寸法」で保存してください。', 'The contours are too complex. Save at preview size.']
+        : ['輪郭が複雑で上限を超えました。「PSD（ラスターのペン線）」や「PNG」、または小さい画像でお試しください。', 'The contours exceed the processing limit. Try PSD (raster ink), PNG, or a smaller image.'];
+    }
+    if (message.includes('別の線を解析中です。')) {
+      return ['別の線を解析中です。終了後にもう一度保存してください。', 'Another export is in progress. Wait for it to finish and save again.'];
+    }
+    if (message.includes('起動バッチから再起動してください。')) {
+      return ['start_nazori.bat から起動し直してください。', 'Restart the app with start_nazori.bat.'];
+    }
+    if (message.includes('線の解析に失敗しました。')) {
+      return ['線の解析に失敗しました。', 'Stroke fitting failed.'];
+    }
+    if (message.includes('色レイヤーが大きいため')) {
+      if (!canSwitchToPreview && (type === 'clip' || type === 'vector-psd')) {
+        return ['色レイヤーが容量上限を超えました。「PSD（ラスターのペン線）」か、より小さい画像でお試しください。',
+          'The color layers exceed the size limit. Try PSD (raster ink) or a smaller image.'];
+      }
+      return canSwitchToPreview
+        ? ['色レイヤーが大きいため、「プレビュー寸法」で保存してください。', 'The color layers are too large. Save at preview size.']
+        : ['色レイヤーが容量上限を超えました。「PNG」または小さい画像でお試しください。', 'The color layers exceed the size limit. Try PNG or a smaller image.'];
+    }
+    if (message.includes('分解レイヤーの容量上限')) {
+      return canSwitchToPreview
+        ? ['分解レイヤーの容量上限を超えました。「プレビュー寸法」を選んでください。', 'Separated layers exceed the size limit. Choose Preview size.']
+        : ['分解レイヤーの容量上限を超えました。小さい画像でお試しください。', 'Separated layers exceed the size limit. Try a smaller image.'];
+    }
+    if (message.includes('線の解析が時間内') || message.includes('Stroke fitting timed out')) {
+      return canSwitchToPreview
+        ? ['線の解析が時間内に終わりませんでした。「プレビュー寸法」でお試しください。', 'Stroke fitting timed out. Try Preview size.']
+        : ['線の解析が時間内に終わりませんでした。「PSD（ラスターのペン線）」や「PNG」、または小さい画像でお試しください。', 'Stroke fitting timed out. Try PSD (raster ink), PNG, or a smaller image.'];
+    }
+    if (message.includes('保存が時間内に終わりませんでした')) {
+      return canSwitchToPreview
+        ? ['保存が時間内に終わりませんでした。「プレビュー寸法」でお試しください。', 'Export timed out. Try Preview size.']
+        : pickText('保存が時間内に終わりませんでした。', 'Export timed out. ', { fallbackSmall: true });
+    }
+    if (message.includes('容量上限です。プレビュー寸法')) {
+      return canSwitchToPreview
+        ? ['容量上限です。「プレビュー寸法」を選んでください。', 'Size limit exceeded. Choose Preview size.']
+        : ['容量上限です。「PSD（ラスターのペン線）」や「PNG」、または小さい画像でお試しください。', 'Size limit exceeded. Try PSD (raster ink), PNG, or a smaller image.'];
+    }
+    if (message.includes('元寸で保存できませんでした')) {
+      return canSwitchToPreview
+        ? ['元寸で保存できませんでした。「プレビュー寸法」で保存できます。', 'Could not save at original size. You can save at preview size.']
+        : ['保存できませんでした。別の保存形式や小さい画像でお試しください。', 'Could not save the file. Try another format or a smaller image.'];
+    }
+    if (message) return [message, undefined];
+    return canSwitchToPreview
+      ? ['元寸で保存できませんでした。「プレビュー寸法」で保存できます。', 'Could not save at original size. You can save at preview size.']
+      : ['ファイルを作成できませんでした。もう一度お試しください。', 'Could not create the file. Try again.'];
+  }
+
   async function saveClip(payload, filename) {
-    if (payload.size > 128 * 1024 * 1024) throw new Error(t('CLIP保存の容量上限を超えました。プレビュー寸法か小さい画像を選んでください。',
-      'This CLIP exceeds the size limit. Choose Preview size or use a smaller image.'));
+    if (payload.size > 128 * 1024 * 1024) throw new Error('CLIP保存の容量上限を超えました。プレビュー寸法か小さい画像を選んでください。');
     let response;
     try {
       response = await fetch('/clip-export', { method: 'POST', body: payload, signal: AbortSignal.timeout(135000) });
     } catch (error) {
       if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
-        throw new Error(t(
-          'CLIP保存が時間内（120秒）に終わりませんでした。プレビュー寸法を選ぶか、コマ数を減らす、または「素材別フォルダー」「従来方式」でお試しください。',
-          'CLIP export timed out (120s). Try Preview size, fewer panels, or Material folders / Legacy layout.'
-        ));
+        throw new Error('CLIP保存が時間内（120秒）に終わりませんでした。プレビュー寸法を選ぶか、コマ数を減らす、または「素材別フォルダー」「フォルダー分けなし」でお試しください。');
       }
       throw error;
     }
     if (!response.ok) {
       const code = await response.text();
       const errors = {
-        'clip-setup': ['CLIP保存の準備が必要です。起動ウィンドウを閉じ、インターネットに接続した状態で start_nazori.bat をダブルクリックしてください。', 'Close the launcher, connect to the internet, and double-click start_nazori.bat to prepare CLIP export.'],
-        'clip-size': ['CLIP保存の容量上限を超えました。プレビュー寸法か小さい画像を選んでください。', 'This CLIP exceeds the size limit. Choose Preview size or use a smaller image.'],
-        'clip-capacity': ['CLIP保存のレイヤー容量上限を超えています。プレビュー寸法を選ぶか、コマ数や色数を減らす、または「素材別フォルダー」「従来方式」を選んでください。', 'CLIP layer capacity exceeds the limit. Try Preview size, fewer panels or colors, or Material folders / Legacy layout.'],
-        'clip-timeout': ['CLIP保存が時間内（120秒）に終わりませんでした。プレビュー寸法を選ぶか、コマ数を減らす、または「素材別フォルダー」「従来方式」でお試しください。', 'CLIP export timed out (120s). Try Preview size, fewer panels, or Material folders / Legacy layout.'],
-        'clip-complex': ['線が複雑すぎるため、プレビュー寸法でお試しください。', 'The ink is too complex. Try Preview size.'],
-        'clip-layers': ['レイヤー数が上限を超えています。コマ数や色数を減らすか、「素材別フォルダー」「従来方式」を選んでください。', 'Layer count exceeds the limit. Reduce panels or colors, or choose Material folders / Legacy layout.'],
-        'clip-panels': ['コマ範囲の設定を確認してください。', 'Check the specified panel rectangles.'],
-        'clip-busy': ['別のCLIPを保存中です。終了後にもう一度お試しください。', 'Another CLIP is being saved. Try again when it finishes.'],
+        'clip-setup': 'CLIP保存の準備が必要です。起動ウィンドウを閉じ、インターネットに接続した状態で start_nazori.bat をダブルクリックしてください。',
+        'clip-size': 'CLIP保存の容量上限を超えました。プレビュー寸法か小さい画像を選んでください。',
+        'clip-capacity': 'CLIP保存のレイヤー容量上限を超えています。プレビュー寸法を選ぶか、コマ数や色数を減らす、または「素材別フォルダー」「フォルダー分けなし」を選んでください。',
+        'clip-timeout': 'CLIP保存が時間内（120秒）に終わりませんでした。プレビュー寸法を選ぶか、コマ数を減らす、または「素材別フォルダー」「フォルダー分けなし」でお試しください。',
+        'clip-complex': '線が複雑すぎるため、プレビュー寸法でお試しください。',
+        'clip-layers': 'レイヤー数が上限を超えています。コマ数や色数を減らすか、「素材別フォルダー」「フォルダー分けなし」を選んでください。',
+        'clip-panels': 'コマ範囲の設定を確認してください。',
+        'clip-busy': '別のCLIPを保存中です。終了後にもう一度お試しください。',
       };
-      const [ja, en] = errors[code] ?? ['CLIPを作成できませんでした。', 'Could not create the CLIP document.'];
-      throw new Error(t(ja, en));
+      throw new Error(errors[code] ?? 'CLIPを作成できませんでした。');
     }
     downloadExport(await response.blob(), filename);
   }
@@ -1897,7 +2197,14 @@
         'work-screen', 'image-screen'].map($);
       const previous = locked.map(input => input.disabled);
       locked.forEach(input => { input.disabled = true; });
-      writeMessage('export-status', precision ? t('中心線と線幅を解析中…', 'Fitting strokes and widths…') : type === 'clip' ? t('CLIPを書き出し中…', 'Writing CLIP…') : separate ? t('分解レイヤーを保存中…','Saving layers…') : '元寸で処理中…');
+      const [progressJa, progressEn] = precision
+        ? ['中心線と線幅を解析中…', 'Fitting strokes and widths…']
+        : type === 'clip'
+          ? ['CLIPを書き出し中…', 'Writing CLIP…']
+          : separate
+            ? ['分解レイヤーを保存中…', 'Saving layers…']
+            : ['元寸で処理中…', 'Processing at original size…'];
+      writeMessage('export-status', progressJa, progressEn);
       try {
         if(separate) {
           const blob=await originalExport(panel,mode,type,variant,true,!original,organization);
@@ -1919,7 +2226,8 @@
         const extension = type === 'layered-svg' ? 'svg' : type === 'vector-psd' ? 'psd' : type;
         downloadExport(blob, panel.name + suffix + (type === 'layered-svg' ? '-layers' : '') + (original ? '-original.' : '.') + extension);
       } catch (error) {
-        writeMessage('export-status', error.message || '元寸で保存できませんでした。プレビュー寸法で保存できます。');
+        const [ja, en] = formatExportError(error?.message, exportErrorContext(panel, type, separate, original));
+        writeMessage('export-status', ja, en);
       } finally {
         savingExport = false;
         locked.forEach((input, i) => { input.disabled = previous[i]; });
@@ -1939,7 +2247,8 @@
         }
       }, 'image/png');
     } catch (error) {
-      writeMessage('export-status', error.message || 'ファイルを作成できませんでした。もう一度お試しください。');
+      const [ja, en] = formatExportError(error?.message, exportErrorContext(panel, type, separate, original));
+      writeMessage('export-status', ja, en);
       console.error(error);
     }
   };

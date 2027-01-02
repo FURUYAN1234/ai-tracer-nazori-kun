@@ -667,11 +667,13 @@
     const metadata = stack.map(({ label, left, top, width: w, height: h, hidden }, index) => {
       const kind = index === 0 ? 'ink' : index === stack.length - 2 ? 'source' : index === stack.length - 1 ? 'paper' : 'fill';
       const separation = Number.isInteger(stack[index].id) ? stack[index].name : undefined;
+      // In organized folder modes, hide the Color fills folder instead of overwriting each fill layer's visibility.
+      const layerHidden = !!hidden || (!normalizedOrg && kind === 'fill' && hideColors);
       return { kind, separation, name: Array.from(label.replace(/[\x00-\x1f\ud800-\udfff]/gu, ' ')).slice(0, 120).join(''),
-        left, top, width: w, height: h, hidden: !!hidden || kind === 'fill' && hideColors };
+        left, top, width: w, height: h, hidden: layerHidden };
     });
     const descriptor = normalizedOrg
-      ? { width, height, layers: metadata, organization: normalizedOrg }
+      ? { width, height, layers: metadata, organization: normalizedOrg, ...(hideColors ? { hideColors: true } : {}) }
       : { width, height, layers: metadata };
     const bytes = new TextEncoder().encode(JSON.stringify(descriptor));
     if (bytes.length > 96000) throw new Error('レイヤー名を短くしてください。 / Shorten layer names.');

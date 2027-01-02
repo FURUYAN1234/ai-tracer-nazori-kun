@@ -141,11 +141,82 @@
     return x1>x0 && y1>y0 ? {left:x0,top:y0,width:x1-x0,height:y1-y0} : {left:0,top:0,width:0,height:0};
   }
 
+  // Partition residual alpha into disjoint vector-contour core (+ immediate 8-neighbor AA fringe)
+  // and standalone faint residual pixels (0 < alpha < 64) that cannot be represented by threshold-192 contours.
+  function partitionResidual(residual,width,height,panelMap=null) {
+    const core=new Uint8Array(residual.length);
+    const faint=new Uint8Array(residual.length);
+    const map=panelMap?.map ?? null;
+    for (let y=0;y<height;y++) {
+      const row=y*width;
+      const y0=Math.max(0,y-1), y1=Math.min(height-1,y+1);
+      for (let x=0;x<width;x++) {
+        const i=row+x, a=residual[i];
+        if (!a) continue;
+        if (a>=64) { core[i]=a; continue; }
+        const owner=map ? map[i] : 0;
+        const x0=Math.max(0,x-1), x1=Math.min(width-1,x+1);
+        let nearCore=false;
+        for (let ny=y0;ny<=y1 && !nearCore;ny++) {
+          const nrow=ny*width;
+          for (let nx=x0;nx<=x1;nx++) {
+            const ni=nrow+nx;
+            if (residual[ni]>=64 && (!map || map[ni]===owner)) { nearCore=true; break; }
+          }
+        }
+        if (nearCore) core[i]=a;
+        else faint[i]=a;
+      }
+    }
+    return {core,faint};
+  }
+
+  function trimRgba(pixels,left,top,width,height) {
+    let x0=width, y0=height, x1=-1, y1=-1;
+    for (let y=0;y<height;y++) {
+      const row=y*width;
+      for (let x=0;x<width;x++) {
+        if (!pixels[(row+x)*4+3]) continue;
+        if (x<x0) x0=x; if (x>x1) x1=x;
+        if (y<y0) y0=y; if (y>y1) y1=y;
+      }
+    }
+    if (x1<x0) return {left,top,width:0,height:0,pixels:new Uint8ClampedArray(0)};
+    if (x0===0 && y0===0 && x1===width-1 && y1===height-1) return {left,top,width,height,pixels};
+    const cw=x1-x0+1, ch=y1-y0+1;
+    const out=new Uint8ClampedArray(cw*ch*4);
+    for (let y=y0;y<=y1;y++) {
+      const src=(y*width+x0)*4;
+      out.set(pixels.subarray(src,src+cw*4),(y-y0)*cw*4);
+    }
+    return {left:left+x0,top:top+y0,width:cw,height:ch,pixels:out};
+  }
+
+  function cropAlphaLayer(alpha,width,height) {
+    let x0=width, y0=height, x1=-1, y1=-1;
+    for (let y=0;y<height;y++) {
+      const row=y*width;
+      for (let x=0;x<width;x++) {
+        if (!alpha[row+x]) continue;
+        if (x<x0) x0=x; if (x>x1) x1=x;
+        if (y<y0) y0=y; if (y>y1) y1=y;
+      }
+    }
+    if (x1<x0) return null;
+    const cw=x1-x0+1, ch=y1-y0+1;
+    const pixels=new Uint8ClampedArray(cw*ch*4);
+    for (let y=y0;y<=y1;y++) {
+      const srcRow=y*width, dstRow=(y-y0)*cw;
+      for (let x=x0;x<=x1;x++) pixels[(dstRow+x-x0)*4+3]=alpha[srcRow+x];
+    }
+    return {left:x0,top:y0,width:cw,height:ch,pixels};
+  }
+
   function splitGeometryByPanels(image,{groups,residual},panelMap) {
     const {width,height}=image;
     const perPanel=new Map();
     const ensure=id=>{
-      if (!perPanel.has(id)) perPanel.set(id,{rings:[],groups:new Map(),residualBox:null});
+      if (!perPanel.has(id)) perPanel.set(id,{rings:[],groups:new Map(),residualBox:null,residualFallback:null});
       return perPanel.get(id);
     };
     for (const [level,lines] of groups) {
@@ -156,7 +227,11 @@
         bucket.get(level).push(line);
       }
     }
-    const ink=Uint8Array.from(residual,a=>255-a);
+    const {core,faint}=partitionResidual(residual,width,height,panelMap);
+    const ink=Uint8Array.from(core,a=>255-a);
+    const faintRgba=new Uint8ClampedArray(width*height*4);
+    for (let i=0;i<faint.length;i++) faintRgba[i*4+3]=faint[i];
+    const faintPieces=org.splitRasterLayer(panelMap,{left:0,top:0,width,height,pixels:faintRgba});
     const pieces=org.splitInkMask(panelMap,{width,height,ink},192);
     let remaining=edgeLimit;
     for (const [id,sub] of pieces) {
@@ -167,6 +242,9 @@
       entry.rings=org.offsetContours(localRings,sub.left,sub.top);
       entry.residualBox=sub;
     }
+    for (const [id,piece] of faintPieces) {
+      ensure(id).residualFallback=piece;
+    }
     return perPanel;
   }
 
@@ -176,6 +254,8 @@
     const normalized=organization && organization.mode!=='legacy'
       ? org.normalizeOrganization(organization,width,height) : null;
     const ctx=node ? null : new OffscreenCanvas(width,height).getContext('2d',{willReadFrequently:true});
+    const fullSplit=normalized?.mode==='panels' ? null : partitionResidual(residual,width,height,null);
+    const fullFaintCrop=fullSplit ? cropAlphaLayer(fullSplit.faint,width,height) : null;
     function renderShapeLayer(contours,opacity,label,bounds=null,residualBox=null) {
       if (!contours.length) return null;
       const left=bounds?.left ?? 0, top=bounds?.top ?? 0;
@@ -187,7 +267,8 @@
         if (residualBox) {
           for (let i=0;i<residualBox.ink.length;i++) pixels[4*i+3]=255-residualBox.ink[i];
         } else if (contours===rings) {
-          for (let i=0;i<residual.length;i++) pixels[4*i+3]=residual[i];
+          const src=fullSplit ? fullSplit.core : residual;
+          for (let i=0;i<src.length;i++) pixels[4*i+3]=src[i];
         } else for (const {points} of contours) paintStroke(pixels,w,h,points,left,top);
       } else {
         const surface=bounds ? new OffscreenCanvas(w,h) : null;
@@ -200,22 +281,25 @@
         target.restore();
         pixels=target.getImageData(0,0,w,h).data;
       }
-      return {...layers[0],label,left,top,width:w,height:h,pixels,opacity,penContours:contours};
+      const trimmed=trimRgba(pixels,left,top,w,h);
+      return {...layers[0],label,...trimmed,opacity,penContours:contours};
     }
 
     if (!normalized) {
       const stack=E.makeVectorPsd(image,layers,null,[]).stack;
       stack.shift();
       if (separate) stack.splice(0, stack.length-2, ...layers.slice(1,-1));
-      const shapeLayers=[];
-      const ringLayer=renderShapeLayer(rings,255,'残りの輪郭（ベクター）');
-      if (ringLayer) shapeLayers.push(ringLayer);
+      const strokeLayers=[];
       for (const [level,lines] of [...groups].sort(([a],[b])=>b-a)) {
         const layer=renderShapeLayer(lines,Math.round(level*255/4),'線（ベクター） '+level*25+'%');
-        if (layer) shapeLayers.push(layer);
+        if (layer) strokeLayers.push(layer);
       }
-      // Keep highest opacity strokes on top and residual outlines below them.
-      stack.unshift(...shapeLayers.slice(ringLayer?1:0),...(ringLayer?[ringLayer]:[]));
+      const ringLayer=renderShapeLayer(rings,255,'残りの輪郭（ベクター）');
+      const faintLayer=fullFaintCrop
+        ? {...layers[0],...fullFaintCrop,label:'線の淡い部分（ラスター）',opacity:255,penContours:null}
+        : null;
+      // Keep highest opacity strokes on top and residual outlines/faint fallback below them.
+      stack.unshift(...strokeLayers,...(ringLayer?[ringLayer]:[]),...(faintLayer?[faintLayer]:[]));
       const flat=S.render(width,height,stack);
       return new Blob(encode(image,stack,flat,0),{type:'image/vnd.adobe.photoshop'});
     }
@@ -233,6 +317,9 @@
       }
       const ringLayer=renderShapeLayer(rings,255,'残りの輪郭（ベクター）');
       if (ringLayer) penLayers.push(ringLayer);
+      if (fullFaintCrop) {
+        penLayers.push({...layers[0],...fullFaintCrop,label:'線の淡い部分（ラスター）',opacity:255,penContours:null});
+      }
       const organized=org.organizePsd({
         image,penLayers,otherLayers,originalLayer:original,paperLayer,separate,hideColors:false,organization:normalized,
       });
@@ -254,6 +341,9 @@
         const {left,top,width:rw,height:rh}=data.residualBox;
         const layer=renderShapeLayer(data.rings,255,'残りの輪郭（ベクター）',{left,top,width:rw,height:rh},data.residualBox);
         if (layer) panelShapes.push(layer);
+      }
+      if (data.residualFallback) {
+        panelShapes.push({...layers[0],...data.residualFallback,label:'線の淡い部分（ラスター）',opacity:255,penContours:null});
       }
       if (panelShapes.length) penByPanel.set(id,panelShapes);
     }
