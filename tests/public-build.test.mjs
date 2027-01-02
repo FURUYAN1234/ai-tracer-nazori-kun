@@ -48,6 +48,16 @@ test('the public build is versioned, cannot request remote data, and contains on
     assert.match(html, /id="export-size"/);
     assert.match(html, /worker-src 'self'/);
     assert.deepEqual(optionValues('export-organize'), ['materials', 'panels', 'legacy']);
+    assert.match(html, /value="materials">素材別フォルダー（初期設定）<\/option>/);
+    assert.match(html, /value="panels">コマ別＋素材別フォルダー（漫画）<\/option>/);
+    assert.match(html, /value="legacy">フォルダー分けなし（そのまま並べる）<\/option>/);
+    assert.match(html, /id="organize-entry-hint"/);
+    assert.match(html, /id="organize-preview"/);
+    assert.match(html, /id="panel-steps"/);
+    assert.doesNotMatch(html, /従来方式|左の画像上を/);
+    const localeJs = await readFile(join(output, 'locale.js'), 'utf8');
+    assert.doesNotMatch(localeJs, /従来方式|Legacy \(original layout\)|左の画像上を/);
+    assert.doesNotMatch(appJs, /従来方式|Legacy layout|左の画像上を/);
     assert.deepEqual((await readdir(output)).sort(), [
       '.nojekyll', 'LICENSE', 'app.js', 'contour-fit.js', 'downloads', 'engine.js', 'examples', 'export-worker.js', 'index.html', 'layer-organize.js', 'layered-svg.js', 'locale.js', 'psd.js', 'raster-source.js', 'separation.js', 'style.css', 'vector-ink.js',
     ]);

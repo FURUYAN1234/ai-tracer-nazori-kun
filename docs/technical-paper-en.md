@@ -1,6 +1,22 @@
-# AI Tracer Nazori-kun v1.3.1 Technical Report
+# AI Tracer Nazori-kun v1.3.2 Technical Report
 
-FURU · v1.3.0 edition dated December 26, 2026
+FURU · v1.3.2 edition dated January 2, 2027
+
+## v1.3.2 · Clearer layer-organization UI, visual guides, and export fixes
+
+This update refines the v1.3.1 material and panel folder organization UI, documentation, and edge-case export handling while keeping existing formats and internal mode keys (`materials`, `panels`, `legacy`) compatible.
+
+- **PNG entry hints, concrete labels, and accurate previews**: The initial PNG save screen now shows a pathway-accurate hint explaining how to reveal **Layer organization** (select PSD, variable-width SVG, or Windows CLIP from traced results; enable **Separate source layers** first when opened from **Original**). Replaced vague "legacy" wording with **Material folders (default)**, **Panels + material folders (manga)**, and **No folders (flat layer list)**. Live previews accurately reflect that normal-trace raster PSD omits the hidden original and that normal-trace color PSDs retain the **Color fills** folder in flat mode.
+- **Persistent panel undo, safe drag reset, and single-worker separation preview**: `Undo last` restores per-artwork panel snapshots across add, reorder (`↑`/`↓`), single delete (`×`), and clear-all actions and persists across closing and reopening Image preview. Pressing `Esc` cancels an active drag, and replacing the preview canvas when separation finishes clears any active drag so no dashed rectangle can stick. Rapidly toggling **Separate source layers** during analysis reuses the single in-flight worker and aborts cleanly on preview exit.
+- **Folder-level fill hiding in organized line-art CLIP**: When exporting color artwork from **Line art** to `.clip` in `materials` or `panels` mode, `clipPayload` preserves each individual fill layer's `hidden` flag and sends `hideColors: true` so `clip_folders.py` creates the **Color fills** (`塗り（色別）`) folder hidden (`LayerVisibility=0`), matching raster PSD. Flat (`legacy`) CLIP behavior is preserved.
+- **Consistent faint residual ink fallback, lossless border trimming, and context-aware limit messages (240 MiB cap preserved)**: In Windows local `vector-ink.js`, standalone faint residual pixels (`0 < alpha < 64`, not 8-adjacent to `alpha >= 64`) are partitioned cleanly onto a disjoint raster fallback layer (`線の淡い部分（ラスター）`) and shape-layer transparent borders are trimmed losslessly across flat, material-folder, and panel-folder layouts, with identical composited values at the faint-ink sample points in Node and headless Edge for both mixed-ink and faint-only panels. Stroke rendering can differ slightly near panel edges. When the 240 MiB cap or another export limit is reached, error guidance suggests **Preview size** only when that option is selectable and otherwise lists valid in-screen alternatives (Material folders, No folders, raster PSD, or widening panel boxes to reduce margins) in both Japanese and English.
+- **Bundled artwork verification**: Verified on the bundled kite-maker (`1122 × 1402 px`) and harbor-courier (`1254 × 1254 px`) artworks across both normal-trace exports (raster PSD, variable-width SVG, 2-panel and material vector PSD, organized line-art CLIP) and source-separated exports (material-folder `.clip`: 19 layers / 2,265 vector strokes; 2-panel `.clip`: 56 layers / 2,265 vector strokes; plus matching PSD and variable-width SVG outputs).
+
+![Material folders UI in Image preview](assets/layer-organize-materials.png)
+
+![Panels + material folders UI in Image preview](assets/layer-organize-panels.png)
+
+![Saved layer trees and layer-toggle outputs for Material folders and Panel folders](assets/layer-organize-output.png)
 
 ## v1.3.1 · Layers by material or panel
 

@@ -633,7 +633,7 @@ def _mask_bbox(mask):
     return x0, y0, x1, y1
 
 
-def organize_clip_document(document, width, height, records, lines, residual, organization):
+def organize_clip_document(document, width, height, records, lines, residual, organization, hide_colors=False):
     """Build organized material/panel folder hierarchy in an open ClipDocument.
 
     Streams raster layers one by one without retaining full-canvas copies per panel,
@@ -785,6 +785,7 @@ def organize_clip_document(document, width, height, records, lines, residual, or
         if projected_pixels > MAX_ORGANIZED_RASTER_PIXELS or projected_tiles > MAX_NONEMPTY_TILES:
             raise ValueError("clip-capacity")
 
+    hide_fills = bool(hide_colors or organization.get("hideColors", False))
     created_count = 0
     reused_template = False
     expected_strokes = {}
@@ -890,7 +891,8 @@ def organize_clip_document(document, width, height, records, lines, residual, or
                     children_b2t.append(emit_middle_layer(item))
             if not children_b2t:
                 continue
-            fid, fvis = make_folder(material_label(key, separate), children_b2t, visible=True)
+            folder_vis = not (key == "fills" and not separate and hide_fills)
+            fid, fvis = make_folder(material_label(key, separate), children_b2t, visible=folder_vis)
             created_folders.append((fid, fvis))
         return created_folders
 
@@ -965,6 +967,7 @@ def organize_clip_document(document, width, height, records, lines, residual, or
         "root": root,
         "top_nodes": top_nodes,
         "folder_children": folder_children,
+        "folder_visibility": folder_visibility,
         "expected_strokes": expected_strokes,
         "expected_total": expected_total,
     }
@@ -979,8 +982,12 @@ def verify_clip_tree(doc, width, height, proof):
         raise ValueError("readback-failed")
     if [r["MainId"] for _, r, parent in rows if parent == proof["root"]] != proof["top_nodes"]:
         raise ValueError("readback-failed")
+    by_id = {r["MainId"]: r for _, r, _ in rows}
     for fid, child_ids in proof["folder_children"].items():
         if [r["MainId"] for _, r, parent in rows if parent == fid] != child_ids:
+            raise ValueError("readback-failed")
+    for fid, vis in proof.get("folder_visibility", {}).items():
+        if bool(by_id[fid]["LayerVisibility"]) != bool(vis):
             raise ValueError("readback-failed")
     for vid, count in proof["expected_strokes"].items():
         if len(doc.vector_layer(vid).strokes) != count:

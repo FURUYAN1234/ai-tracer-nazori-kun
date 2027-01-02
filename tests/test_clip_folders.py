@@ -28,7 +28,7 @@ from clipvec.document import ClipDocument
 from clipvec.raster import layer_render
 
 
-def write_payload(path, width, height, records, organization=None):
+def write_payload(path, width, height, records, organization=None, hide_colors=False):
     meta = [
         dict(
             kind=kind,
@@ -45,6 +45,8 @@ def write_payload(path, width, height, records, organization=None):
     descriptor = {"width": width, "height": height, "layers": meta}
     if organization is not None:
         descriptor["organization"] = organization
+    if hide_colors:
+        descriptor["hideColors"] = True
     header = json.dumps(descriptor).encode("utf-8")
     with gzip.open(path, "wb") as stream:
         stream.write(struct.pack("<I", len(header)) + header)
@@ -466,6 +468,95 @@ class ClipFoldersTests(unittest.TestCase):
                 organize_clip_document(doc3, big_w, big_h, big_records, [], np.zeros((big_h, big_w), np.uint8), {"mode": "materials"})
         finally:
             doc3.db.close()
+
+    def test_line_art_hide_colors_hides_folder_and_preserves_child_visibility(self):
+        w, h = 80, 80
+        ink = np.zeros((h, w, 4), np.uint8)
+        ink[16:20, 12:34] = [0, 0, 0, 255]
+        ink[16:20, 46:68] = [0, 0, 0, 255]
+        fill_a = np.zeros((h, w, 4), np.uint8)
+        fill_a[24:60, 10:36] = [220, 80, 80, 255]
+        fill_a[24:60, 44:70] = [220, 80, 80, 255]
+        fill_b = np.zeros((h, w, 4), np.uint8)
+        fill_b[28:52, 14:32] = [80, 120, 220, 255]
+        fill_b[28:52, 48:66] = [80, 120, 220, 255]
+        paper = np.full((h, w, 4), 255, np.uint8)
+        records = [
+            ("ink", "ペン", None, 0, 0, ink, False),
+            ("fill", "原稿色 #dc5050", None, 0, 0, fill_a, False),
+            ("fill", "原稿色 #5078dc", None, 0, 0, fill_b, True),
+            ("source", "元絵", None, 0, 0, paper, True),
+            ("paper", "用紙", None, 0, 0, paper, False),
+        ]
+        panels = [
+            {"x": 4, "y": 4, "width": 36, "height": 72},
+            {"x": 40, "y": 4, "width": 36, "height": 72},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, org in [
+                ("materials", {"mode": "materials"}),
+                ("panels", {"mode": "panels", "panels": panels}),
+            ]:
+                src = Path(tmp) / f"{name}.gz"
+                dst = Path(tmp) / f"{name}.clip"
+                write_payload(src, w, h, records, org, hide_colors=True)
+                write_clip(src, dst)
+                doc = ClipDocument.load(str(dst))
+                try:
+                    tree = tree_structure(doc)
+                    fill_folders = []
+
+                    def walk(nodes):
+                        for node in nodes:
+                            if node["folder"] and node["name"] == "塗り（色別）":
+                                fill_folders.append(node)
+                            walk(node.get("children", []))
+
+                    walk(tree)
+                    self.assertTrue(fill_folders, f"{name}: must contain 塗り（色別） folder")
+                    for folder in fill_folders:
+                        self.assertFalse(folder["visible"], f"{name}: 塗り（色別） folder must be hidden")
+                        by_name = {c["name"]: c["visible"] for c in folder["children"]}
+                        self.assertEqual(by_name.get("原稿色 #dc5050"), True)
+                        self.assertEqual(by_name.get("原稿色 #5078dc"), False)
+                finally:
+                    doc.db.close()
+
+    def test_read_payload_rejects_13_panels_and_invalid_hide_colors_or_org_types(self):
+        from clip_export import read_payload
+
+        w, h = 64, 64
+        ink = np.zeros((h, w, 4), np.uint8)
+        paper = np.full((h, w, 4), 255, np.uint8)
+        records = [
+            ("ink", "ペン", None, 0, 0, ink, False),
+            ("source", "元絵", None, 0, 0, paper, True),
+            ("paper", "用紙", None, 0, 0, paper, False),
+        ]
+
+        def make_stream(extra_descriptor):
+            meta = [
+                dict(kind=k, name=n, left=x, top=y, width=px.shape[1], height=px.shape[0], hidden=hid)
+                for k, n, _sep, x, y, px, hid in records
+            ]
+            desc = {"width": w, "height": h, "layers": meta, **extra_descriptor}
+            header = json.dumps(desc).encode("utf-8")
+            raw = struct.pack("<I", len(header)) + header + b"".join(px.tobytes() for *_, px, _ in records)
+            import io
+            return io.BytesIO(raw)
+
+        # 13 panels rejected
+        panels13 = [{"x": i * 4, "y": 0, "width": 4, "height": 64} for i in range(13)]
+        with self.assertRaisesRegex(ValueError, "invalid-panel-map"):
+            read_payload(make_stream({"organization": {"mode": "panels", "panels": panels13}}))
+        # Non-boolean hideColors rejected
+        for bad_hide in ("yes", 1, [], {}):
+            with self.assertRaisesRegex(ValueError, "invalid-metadata"):
+                read_payload(make_stream({"organization": {"mode": "materials"}, "hideColors": bad_hide}))
+        # Invalid organization types rejected
+        for bad_org in ("materials", [], 123, {"mode": "panels", "panels": "bad"}):
+            with self.assertRaisesRegex(ValueError, "invalid-panel-map"):
+                read_payload(make_stream({"organization": bad_org}))
 
 
 if __name__ == "__main__":

@@ -30,6 +30,11 @@ def read_payload(stream):
     if not all(type(value) is int and 0 < value <= 8192 for value in (width, height)) or width * height > 16_000_000:
         raise ValueError("invalid-canvas")
     organization = validate_organization(metadata.get("organization"), width, height)
+    hide_colors = metadata.get("hideColors", False)
+    if type(hide_colors) is not bool:
+        raise ValueError("invalid-metadata")
+    if organization is not None and hide_colors:
+        organization = {**organization, "hideColors": True}
     layers = metadata["layers"]
     if not 3 <= len(layers) <= 303 or [layers[i]["kind"] for i in (0, -2, -1)] != ["ink", "source", "paper"]:
         raise ValueError("invalid-layers")

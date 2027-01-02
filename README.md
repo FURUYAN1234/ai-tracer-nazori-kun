@@ -1,4 +1,4 @@
-# AI Tracer Nazori-kun / AIトレーサー なぞり君 v1.3.1
+# AI Tracer Nazori-kun / AIトレーサー なぞり君 v1.3.2
 
 [![Open the web app / Webアプリを開く](docs/assets/button-open.png)](https://furuyan1234.github.io/ai-tracer-nazori-kun/)
 <a href="https://github.com/FURUYAN1234/ai-tracer-nazori-kun/archive/refs/heads/main.zip"><img src="docs/assets/button-download-zip.png" alt="Download the Windows source ZIP / Windows向けソースZIPをダウンロード" width="232" height="53"></a>
@@ -32,13 +32,49 @@ Launch the Windows app from `start_nazori.bat`, trace an illustration, and selec
 
 In CLIP STUDIO PAINT, select **ペン線（ベクター）** and use the Object tool to move a fitted stroke or the Line Width tool to adjust it. Separate raster layers hold the remaining black areas, the color fills, the hidden original and the paper. If an original-size export exceeds the processing limits, switch to **Preview size**. The local service keeps the artwork on your computer. / クリスタで **ペン線（ベクター）** を選び、オブジェクトツールで線を動かしたり、線幅修正で太さを変えたりできます。残りの線とベタ、色別の塗り、非表示の元絵、用紙は別レイヤーです。元寸が処理の上限を超えるときは **プレビュー寸法** を選びます。原稿は端末内で処理します。
 
+## v1.3.2 · Clearer layer choices, visual guides, and export fixes / 迷わないレイヤー整理・操作写真・保存結果の図
+
+When you open **Image preview**, **PNG** is selected first and displays an entry hint showing how to reveal **Layer organization**: from a traced result (Palette A/B or Line art), select **PSD**, **SVG (variable width)**, or Windows **CLIP** under **File format**; from **Original**, enable **Separate source layers** first and pick PSD, SVG, or CLIP. Once a layered format is chosen, **Layer organization** shows concrete layout names instead of "legacy", a live saved-folder preview, and wider button spacing on desktop and narrow screens.
+
+**画像プレビュー**を開いた直後は **PNG** が選ばれ、レイヤー整理を出すための入口案内が表示されます。トレス結果（配色A・Bや線画）からは**保存形式**で **PSD・SVG（可変幅・筆圧風）・Windows版CLIP** のいずれかを選び、**元絵**から開いた場合は先に**元絵をレイヤー分解**をオンにして形式を選びます。初めて使う方でも迷わないよう「従来方式」の表記を廃止し、保存前の構成プレビュー・操作手順・ボタン間隔を見直しました。
+
+### When to use each option / どういう時にどれを選ぶか
+
+| Option / 選択肢 | When to use / 使う場面 | Saved result / 保存結果 |
+| --- | --- | --- |
+| **Material folders (default) / 素材別フォルダー（初期設定）** | Illustrations, single images, or whenever panel splitting is unnecessary. After choosing a layered format, keep this default and click **Save**. / 1枚絵やイラスト、コマ分けが不要なとき。レイヤー付き形式を選んだら初期設定のまま「保存」を押すだけで使えます。 | Folders for **Line art**, **Tones**, **Fills & shadows** (or **Color fills** on a normal trace), and **Guides** (empty folders omitted), plus whole **Paper** and hidden **Original** (normal-trace raster PSD saves Paper without embedding Original). / 「線画」「ベタ・トーン」「塗り・影」（通常トレスは「塗り（色別）」）「ガイド」に分かれ、最下部に用紙と元絵（非表示）が残ります（通常トレスのラスターPSDは元絵を含まず用紙まで保存します）。 |
+| **Panels + material folders (manga) / コマ別＋素材別フォルダー（漫画）** | Manga pages you want to hide or edit panel by panel. / 漫画ページをコマごとに表示切替・修正したいとき。 | **Shared page** (margins & cross-panel strokes) above **Panel 01**, **Panel 02**…, each organized by material, plus whole **Paper** and hidden **Original** (except normal-trace raster PSD, which omits Original). / 「ページ共通」（枠外・コマをまたぐペン線）の下に「01コマ目」「02コマ目」…が並び、各コマ内も素材別に整理されます（通常トレスのラスターPSDは元絵を含みません）。 |
+| **No folders (flat layer list) / フォルダー分けなし（そのまま並べる）** | When you want to skip material/panel organization folders, or when approaching layer-count or file-size limits. / 素材別・コマ別の整理フォルダーを作らずに保存したいとき、またはレイヤー数・容量上限に近いとき。 | Saves without material or panel folders; normal-trace color PSDs retain the **Color fills** folder for compatibility. / 素材別・コマ別の整理フォルダーを作らずに保存します（通常トレスのカラーPSDでは互換のため「塗り（色別）」フォルダーが残ります）。 |
+
+![Material folders UI in Image preview / 素材別フォルダー（初期設定）の操作画面](docs/assets/layer-organize-materials.png)
+
+### How to split panels: start, edit, undo, and save / コマ別の開始から修正・取り消し・保存まで
+
+1. **Choose a layered format / 形式を選ぶ**: Under **File format**, choose **PSD**, **SVG (variable width)**, or Windows **CLIP** (if opened from **Original**, enable **Separate source layers** first; outline SVG is also available when separation is on). Then switch **Layer organization** to **Panels + material folders (manga)**. / まず**保存形式**で **PSD・SVG（可変幅・筆圧風）・Windows版CLIP** のいずれかを選びます（**元絵**から開いた場合は先に**元絵をレイヤー分解**をオンにします。分解オン時は輪郭SVGも使えます）。続いて**レイヤーの整理方法**を**コマ別＋素材別フォルダー（漫画）**に切り替えます。
+2. **Start marking panels / コマを囲む**: Drag rectangles over the image in reading order (1–12 panels). / 画像上を読み順にドラッグしてコマを囲みます（1〜12個）。
+3. **Edit & undo / 修正・取り消し**: Use **↑** / **↓** on each row to reorder panels, **×** to delete one panel, **Undo last** (`1つ戻す`) to revert the last add/reorder/delete/clear action (preserved even if you close and reopen Image preview), or **Clear all** (`すべて消去`). Press **Esc** while dragging to cancel a box before releasing. / 一覧の **↑**・**↓** で順序を入れ替え、**×** で1コマ削除できます。**1つ戻す**は追加・移動・削除・全消去の直前状態へ戻り、保存画面を閉じて開き直しても履歴を保持します。ドラッグ中は **Esc** で中断できます。
+4. **Save & inspect / 保存と確認**: Click **Save**. In CLIP STUDIO PAINT, Photoshop, or Inkscape, toggle a panel folder or a material subfolder inside it to verify placement; keep your original artwork backed up. / **保存**を押して書き出します。クリスタ・Photoshop・Inkscapeでコマや素材フォルダーの表示を切り替えて配置を確認してください。
+
+![Panels + material folders UI in Image preview / コマ別＋素材別フォルダーの操作画面](docs/assets/layer-organize-panels.png)
+
+![Saved layer trees and layer-toggle outputs for Material folders and Panel folders / 素材別・コマ別フォルダーの実保存結果の比較図](docs/assets/layer-organize-output.png)
+
+### v1.3.2 fixes / v1.3.2での修正点
+
+- **Entry hint on PNG screen & accurate previews**: Shows a pathway-accurate hint on the initial PNG screen for both Original and traced results, omits hidden Original from the normal-trace raster PSD preview, and notes that normal-trace color PSDs retain the `塗り（色別）` folder in flat mode. / PNG初期画面に元絵・通常トレスそれぞれの整理入口案内を追加し、通常トレスのラスターPSDプレビューから未収録の「元絵」表示を外し、「フォルダー分けなし」時のPSD「塗り（色別）」フォルダー残存を明記しました。
+- **True panel undo, reopen persistence & safe drag**: `Undo last` (`1つ戻す`) now restores the previous panel list after reorder, single delete, or clear-all, retains history across closing/reopening Image preview, cancels drags on `Esc`, and clears an active drag cleanly if source-separation analysis finishes mid-drag. / 「1つ戻す」が削除・順序入替・すべて消去も含めて直前の状態へ戻るよう修正し、保存画面の再オープン時も履歴を保持します。ドラッグ中のEsc中断と、分解解析完了時の枠残存防止も実装しました。
+- **Single-worker separation preview**: Rapidly toggling **Separate source layers** during analysis reuses the in-flight worker and never leaves **Save** stuck disabled. / 「元絵をレイヤー分解」を解析中に切り替え直しても二重Workerを起動せず、「保存」ボタンが押せないまま残らないよう修正しました。
+- **Line-art CLIP fill folder visibility**: Exporting color artwork from **Line art** as organized `.clip` hides the **塗り（色別）** folder while preserving each individual color layer's visibility, matching raster PSD behavior. / カラー原稿の「線画」を素材別・コマ別CLIPで保存するとき、各色レイヤーの個別表示状態を保ったまま「塗り（色別）」フォルダーを非表示にするよう修正しました。
+- **Faint residual ink across all vector PSD layouts**: Windows local vector PSD exports (`vector-ink.js`) now place standalone faint residual ink (`0 < alpha < 64`) on a disjoint raster fallback layer across flat, material-folder, and panel-folder layouts, verified in both Node and headless Edge. / Windowsローカル版のベクターPSDで、不透明度64未満の独立した淡い残余インクをフラット・素材別・コマ別の全構成でラスター補完層として保持し、Nodeと実ブラウザー（ヘッドレスEdge）の両方で一致を確認しました。
+- **Context-aware limit messages & English UI / 選択できる代替手段だけの容量案内と英語UI**: Export capacity/timeout messages now suggest **Preview size** only when that option is actually available, and otherwise list valid selectable alternatives (Material folders, No folders, raster PSD, or reducing panel margins) in both Japanese and English. Translated remaining panel/export messages and widened button gaps across the toolbar and panel list. / 容量・時間上限のエラー案内で、画面に無い「プレビュー寸法」を案内せず、現在選択できる有効な代替手段（素材別フォルダー・フォルダー分けなし・ラスターPSD・コマ枠を広げて余白を減らす等）だけを日英で案内するよう改善しました。英語UIの未翻訳解消とボタン間隔の拡大も実施しました。
+
 ## v1.3.1 · Layers by material or panel / 素材別・コマ別のレイヤー整理
 
 画像プレビューでレイヤー付きの保存形式を選び、「レイヤーの整理方法」を切り替えます。「コマ別＋素材別フォルダー（漫画）」では画像上を読み順にドラッグしてください。PSD、可変幅SVG、Windows版CLIPに対応し、輪郭SVGは「元絵をレイヤー分解」をオンにしたときに使えます。
 
 In the image preview choose a layered format, select the panel layout and drag over the image in reading order. This works for PSD, variable-width SVG and Windows CLIP. For outline SVG, enable original-image separation first.
 
-Saved layers can be organized into folders **by material** or **by comic panel**. The previous layout remains available. Organization runs on your device; artwork is not uploaded.
+Saved layers can be organized into folders **by material** or **by comic panel**. A flat no-folder layout remains available. Organization runs on your device; artwork is not uploaded.
 
 - **By material**: line art, solids and screentones, fills and shadows, and guides. Colors of a normal trace go to a color-fill folder. Folders with nothing in them are omitted.
 - **By panel**: mark 1 to 12 rectangles. Each numbered panel folder is further organized by material. Raster and outline lines are cut at panel edges, while a fitted pen stroke that crosses panels stays whole. Such strokes, and content outside every rectangle, go to the page-common folder (「ページ共通」).
@@ -46,7 +82,7 @@ Saved layers can be organized into folders **by material** or **by comic panel**
 - The original artwork and paper stay whole.
 - Panels are not detected automatically. Material classification includes estimates, so check the layers after saving.
 
-保存するレイヤーを「素材別」または「コマ別」のフォルダーに整理できます。従来の構成も引き続き使えます。整理は端末内で行い、原稿を外部に送信しません。
+保存するレイヤーを「素材別」または「コマ別」のフォルダーに整理できます。フォルダー分けなしのフラット構成も引き続き選べます。整理は端末内で行い、原稿を外部に送信しません。
 
 - **素材別**: 線画、ベタ・トーン、塗り・影、ガイドに分けます。通常のトレス結果の色は「塗り（色別）」に収めます。該当する内容がないフォルダーは作りません。
 - **コマ別**: コマの範囲を矩形で1～12個指定します。「01コマ目」「02コマ目」…の各フォルダーを、さらに素材別に整理します。どの矩形にも入らない部分は「ページ共通」に入ります。ラスターや輪郭の線は境界で切り分けます。中心線抽出で作るペン線がコマをまたぐ場合は、切らずに「ページ共通」に入ります。
@@ -607,6 +643,10 @@ Set `includeVectorPsd: true` on `nazori_trace_png` to also save `trace-vector-pe
 - [GitHub](https://github.com/FURUYAN1234/clip-drop) · [note](https://note.com/happy_duck780/n/n8a38199a75db)
 
 ## ChangeLog / 更新履歴
+
+### v1.3.2
+
+- Replaced "legacy" wording with concrete layer-layout labels, added live folder previews, step-by-step panel instructions, wider button spacing, operation screenshots, and output diagrams in the README and manual. Fixed panel undo history, separation preview re-toggling, organized line-art CLIP fill-folder visibility, faint residual ink in panel vector PSD, and English UI translations. / 「従来方式」の表記を「フォルダー分けなし（そのまま並べる）」へ改め、使い分け案内・保存構成プレビュー・コマ操作手順・ボタン間隔の改善と、README・マニュアルへの操作写真と保存結果図の掲載を行いました。コマ一覧の「1つ戻す」履歴、分解解析中の再トグル、線画CLIPの塗りフォルダー非表示、コマ別ベクターPSDの淡い残余インク保持、英語UIの翻訳漏れも修正しました。
 
 ### v1.3.1
 

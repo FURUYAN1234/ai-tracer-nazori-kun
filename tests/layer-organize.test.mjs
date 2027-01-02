@@ -703,3 +703,119 @@ test('variable-width SVG, separation SVG, and line-extraction PSD keep exact lin
     'separation vector PSD decoded layer pixels must match legacy',
   );
 });
+
+test('CLIP line-art hideColors preserves individual fill visibility in organized modes', async () => {
+  const image = { width: 32, height: 32, rgba: new Uint8ClampedArray(32 * 32 * 4).fill(255) };
+  const fillA = new Uint8ClampedArray(32 * 32 * 4);
+  const fillB = new Uint8ClampedArray(32 * 32 * 4);
+  for (let i = 0; i < 32 * 32; i++) {
+    fillA.set([220, 80, 80, 255], i * 4);
+    fillB.set([80, 120, 220, 255], i * 4);
+  }
+  const layers = [
+    { label: 'ペン', left: 0, top: 0, width: 32, height: 32, pixels: new Uint8ClampedArray(32 * 32 * 4) },
+    { name: 'Color 1', label: '色 1', hex: '#dc5050', left: 0, top: 0, width: 32, height: 32, pixels: fillA, hidden: false },
+    { name: 'Color 2', label: '色 2', hex: '#5078dc', left: 0, top: 0, width: 32, height: 32, pixels: fillB, hidden: true },
+    { label: '用紙', left: 0, top: 0, width: 32, height: 32, pixels: new Uint8ClampedArray(32 * 32 * 4).fill(255) },
+  ];
+  const decodeDesc = async (blob) => {
+    const data = await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    const size = new DataView(data).getUint32(0, true);
+    return JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, size)));
+  };
+
+  // Materials mode: descriptor.hideColors=true, individual fill visibility preserved (false, true)
+  const matDesc = await decodeDesc(await E.clipPayload(image, layers, true, { mode: 'materials' }));
+  assert.equal(matDesc.hideColors, true);
+  assert.deepEqual(matDesc.layers.filter(l => l.kind === 'fill').map(l => l.hidden), [false, true]);
+
+  // Panels mode: same folder-level hideColors behavior
+  const panDesc = await decodeDesc(await E.clipPayload(image, layers, true, {
+    mode: 'panels', panels: [{ x: 0, y: 0, width: 16, height: 32 }, { x: 16, y: 0, width: 16, height: 32 }],
+  }));
+  assert.equal(panDesc.hideColors, true);
+  assert.deepEqual(panDesc.layers.filter(l => l.kind === 'fill').map(l => l.hidden), [false, true]);
+
+  // Flat/legacy mode: no folder, so fill layers themselves stay hidden and hideColors is omitted
+  const flatDesc = await decodeDesc(await E.clipPayload(image, layers, true, { mode: 'legacy' }));
+  assert.equal(flatDesc.hideColors, undefined);
+  assert.deepEqual(flatDesc.layers.filter(l => l.kind === 'fill').map(l => l.hidden), [true, true]);
+});
+
+test('vector-ink PSD preserves faint residual ink (0 < alpha < 64) across flat, materials, and panels', async () => {
+  const image = makeMangaPage();
+  const panels = [
+    { x: 8, y: 8, width: 48, height: 48 },
+    { x: 64, y: 64, width: 48, height: 48 },
+  ];
+  const layout = E.segment(image, 180);
+  const roles = image.palette.map(E.swatchHex).filter(hex => hex !== '#ffffff').map((hex, i) => ({ id: 'c' + i, name: '色 ' + hex, hex }));
+  const sourceRoles = image.palette.map(E.swatchHex).map(hex => roles.find(r => r.hex === hex)?.id ?? null);
+  const layers = E.makeLayers(image, layout, E.resolveColors(layout, [], sourceRoles), roles);
+
+  // Panel 1 has BOTH opaque residual (16..24, alpha=255) AND standalone faint residual (36..44, alpha=36).
+  // Panel 2 has ONLY faint residual (76..84, alpha=36).
+  const residual = new Uint8Array(image.width * image.height);
+  const fillBox = (x0, y0, a) => {
+    for (let y = y0; y < y0 + 8; y++) for (let x = x0; x < x0 + 8; x++) residual[y * image.width + x] = a;
+  };
+  fillBox(16, 16, 255);
+  fillBox(36, 36, 36);
+  fillBox(76, 76, 36);
+
+  const fit = V.geometry(image, { residual, strokes: [[4, [[16, 48, 1.0], [46, 48, 1.0]]]] });
+  const flatPsd = inspectPsd(Buffer.from(await (await V.exportInk(image, layers, 'vector-psd', false, true, null, fit, null)).arrayBuffer()));
+  const matPsd = inspectPsd(Buffer.from(await (await V.exportInk(image, layers, 'vector-psd', false, true, null, fit, { mode: 'materials' })).arrayBuffer()));
+  const panPsd = inspectPsd(Buffer.from(await (await V.exportInk(image, layers, 'vector-psd', false, true, null, fit, { mode: 'panels', panels })).arrayBuffer()));
+
+  // Flat, materials, and panels must all emit a raster fallback layer for standalone faint residual ink
+  assert.ok(flatPsd.records.some(r => r.label === '線の淡い部分（ラスター）' && !r.hasVmsk), 'flat PSD must retain faint residual fallback');
+  const matLines = matPsd.tree.find(n => n.label === '線画');
+  assert.ok(matLines.children.some(c => c.label === '線の淡い部分（ラスター）' && !c.hasVmsk), 'materials PSD must retain faint residual fallback');
+  const p1Lines = panPsd.tree.find(n => n.label === '01コマ目').children.find(c => c.label === '線画');
+  const p2Lines = panPsd.tree.find(n => n.label === '02コマ目').children.find(c => c.label === '線画');
+  assert.ok(p1Lines.children.some(c => c.label === '線の淡い部分（ラスター）' && !c.hasVmsk), 'Panel 1 must retain faint residual coexisting with core');
+  assert.ok(p2Lines.children.some(c => c.label === '線の淡い部分（ラスター）' && !c.hasVmsk), 'Panel 2 must retain faint-only residual');
+
+  const flatComp = D.render(image.width, image.height, flatPsd.records.slice().reverse());
+  const matComp = D.render(image.width, image.height, matPsd.records.slice().reverse());
+  const panComp = D.render(image.width, image.height, panPsd.records.slice().reverse());
+  assert.deepEqual(matComp, flatComp, 'materials PSD with faint residual must re-composite identically to flat PSD');
+  assert.deepEqual(panComp, flatComp, 'panels PSD with faint residual must re-composite identically to flat PSD');
+  // Verify exact alpha=36 contribution over opaque white/color (no double blending)
+  const flatNoColor = inspectPsd(Buffer.from(await (await V.exportInk(image, [layers[0], layers.at(-1)], 'vector-psd', false, false, null, fit, null)).arrayBuffer()));
+  const matNoColor = inspectPsd(Buffer.from(await (await V.exportInk(image, [layers[0], layers.at(-1)], 'vector-psd', false, false, null, fit, { mode: 'materials' })).arrayBuffer()));
+  const panNoColor = inspectPsd(Buffer.from(await (await V.exportInk(image, [layers[0], layers.at(-1)], 'vector-psd', false, false, null, fit, { mode: 'panels', panels })).arrayBuffer()));
+  for (const [label, psdObj] of [['flat', flatNoColor], ['materials', matNoColor], ['panels', panNoColor]]) {
+    const comp = D.render(image.width, image.height, psdObj.records.slice().reverse());
+    assert.equal(comp[4 * (40 * image.width + 40)], 219, label + ': faintWithCore must composite to 219');
+    assert.equal(comp[4 * (80 * image.width + 80)], 219, label + ': faintOnly must composite to 219');
+  }
+});
+
+test('normal-trace raster PSD omits Original across all layouts and flat PSD retains Color fills folder', () => {
+  const image = makeMangaPage();
+  const panels = [
+    { x: 8, y: 8, width: 48, height: 48 },
+    { x: 64, y: 64, width: 48, height: 48 },
+  ];
+  const layout = E.segment(image, 180);
+  const roles = image.palette.map(E.swatchHex).filter(hex => hex !== '#ffffff').map((hex, i) => ({ id: 'c' + i, name: '色 ' + hex, hex }));
+  const sourceRoles = image.palette.map(E.swatchHex).map(hex => roles.find(r => r.hex === hex)?.id ?? null);
+  const base = E.makeLayers(image, layout, E.resolveColors(layout, [], sourceRoles), roles);
+  const flat = E.paint(image, layout, E.resolveColors(layout, [], sourceRoles), Object.fromEntries(roles.map(r => [r.id, r.hex])));
+
+  for (const [name, org] of [['legacy', { mode: 'legacy' }], ['materials', { mode: 'materials' }], ['panels', { mode: 'panels', panels }]]) {
+    const stack = E.rasterPsdLayers(base, false, org);
+    const parsed = inspectPsd(Buffer.concat(PSD(image, stack, flat)));
+    assert.ok(!parsed.records.some(r => r.label === '元絵'), name + ': normal-trace raster PSD must not contain 元絵');
+    assert.ok(parsed.records.some(r => r.label === '用紙'), name + ': normal-trace raster PSD must contain 用紙');
+    assert.ok(parsed.records.some(r => r.label === '塗り（色別）' && r.divider > 0), name + ': normal-trace raster PSD keeps 塗り（色別） folder');
+  }
+
+  // Invalid organization types and 13 panels rejected
+  assert.throws(() => O.normalizeOrganization({ mode: 'panels', panels: 'bad' }, 120, 120));
+  assert.throws(() => O.normalizeOrganization({ mode: 'unknown' }, 120, 120));
+  const panels13 = Array.from({ length: 13 }, (_, i) => ({ x: i * 5, y: 0, width: 5, height: 10 }));
+  assert.throws(() => O.normalizeOrganization({ mode: 'panels', panels: panels13 }, 120, 120), /1〜12個/);
+});

@@ -3,7 +3,7 @@ name: nazori-kun
 description: Use AI Tracer Nazori-kun (AIトレーサー なぞり君) to trace an illustration, recover flat colors, separate line, tone and shadow layers, preview replay, export PNG, PSD, SVG or JSON, save editable CLIP on Windows, or process a local PNG through MCP.
 ---
 
-# AI Tracer Nazori-kun v1.3.1
+# AI Tracer Nazori-kun v1.3.2
 
 Use the [web app](https://furuyan1234.github.io/ai-tracer-nazori-kun/) for interactive tracing, palettes, and replay. Use the [official source and manual](https://github.com/FURUYAN1234/ai-tracer-nazori-kun) for local installation and MCP setup. Choose Japanese or English from the header. The tracing engine processes supplied pixels locally and needs no inference API or API key.
 
@@ -28,14 +28,16 @@ Choose PNG for final pixels, **SVG (outlines)** to edit the silhouette, and **SV
 5. For Windows CLIP export, hide the original and keep white paper visible in CLIP STUDIO PAINT. Inspect the vector ink alone for missing strokes and broken crossings. Restore the visible raster layers and check faded details and thickened edges at the same zoom. Move one line with the Object tool on a copy, save and reopen it to check that neighboring strokes stay in place.
 5. This is a browser export option. The PNG MCP tool does not have a separation switch. Never report a normal palette export as a separated source.
 
-## Organize layers by material or panel (v1.3.1)
+## Organize layers by material or panel (v1.3.1 / v1.3.2)
 
-In the image preview choose a layered format, select the panel layout and drag over the image in reading order. This works for PSD, variable-width SVG and Windows CLIP. For outline SVG, enable original-image separation first.
+When opening **Image preview / 画像プレビュー**, PNG is selected first and shows an entry hint. To reveal **Layer organization / レイヤーの整理方法**, choose a layered format (**PSD**, **SVG (variable width)**, or Windows **CLIP**) on traced results, or enable **Separate source layers / 元絵をレイヤー分解** first when opening from **Original / 元絵** (outline SVG is also available when separation is on).
 
-- Ask which layout the user wants: by material, by panel, or the previous layout.
-- By material groups line art, solids and screentones, fills and shadows, and guides. Empty groups are omitted.
-- By panel needs 1 to 12 rectangles for the panels. Use the panels the user specifies; there is no automatic panel detection. Content outside all rectangles goes to 「ページ共通」. Raster and outline lines are cut at panel edges; a fitted pen stroke crossing panels stays whole in 「ページ共通」. Where rectangles overlap, the smaller one takes the area.
-- Open the saved file and check folder names, panel assignment and visibility before reporting success. Classification includes estimates.
+- Choose the layout based on the user's artwork:
+  - **Material folders (default) / 素材別フォルダー（初期設定）**: Keep as default for single illustrations or when panel splitting is unnecessary. Groups layers into Line art, Tones, Fills and shadows (or Color fills for a normal trace), and Guides; empty folders are omitted. Normal-trace raster PSD saves Paper without embedding Original.
+  - **Panels + material folders (manga) / コマ別＋素材別フォルダー（漫画）**: Use for manga pages edited per panel. After selecting a layered format, drag 1 to 12 rectangles on the image in reading order; there is no automatic panel detection. Use `↑`/`↓` to reorder, `×` to delete, **Undo last / 1つ戻す** to revert the last add/reorder/delete/clear edit (persisted across reopening Image preview), **Clear all / すべて消去**, or press `Esc` while dragging to cancel. Content outside rectangles and cross-panel fitted strokes go to 「ページ共通」. Where rectangles overlap, the smaller one takes the area.
+  - **No folders (flat layer list) / フォルダー分けなし（そのまま並べる）**: Use to skip material/panel folders or when nearing layer-count or size limits. Normal-trace color PSDs retain the **Color fills** (`塗り（色別）`) folder for compatibility.
+- When exporting a color artwork's **Line art** to `.clip` in material or panel mode, the **塗り（色別）** folder is hidden while each individual fill layer retains its own visibility (matching raster PSD).
+- Open the saved file and check folder names, panel assignment, and visibility before reporting success. Classification includes estimates.
 - Do not assume the MCP tool offers these layouts; check the exposed tool schema.
 
 ## Save an editable CLIP document on Windows
